@@ -1,0 +1,381 @@
+import * as T from 'three'
+const scenarios=[
+ ['高颧骨与外扩颧弓','正面观察面中部宽度，转到斜侧面看颧骨的突出程度。',[100,0,0,0],0],
+ ['宽下颌角','从正面看下脸宽度，转到侧面观察下颌角与下颌下缘。',[0,100,0,0],0],
+ ['双颌前突','上下牙列同时向前，上下唇随之突出。侧面更容易观察。',[0,0,95,90],1],
+ ['地包天 · 反咬合','下前牙位于上前牙前方。下颌前突或上颌发育不足都可能出现这种关系。',[0,0,-30,100],1],
+ ['上牙前突 · 覆盖增大','上前牙在水平方向上明显领先下前牙。上颌前突或下颌后缩均可影响覆盖。',[0,0,100,-38],1],
+ ['深覆合','上前牙在垂直方向上过多覆盖下前牙。切换牙列视图，观察两排牙齿的重叠。',[0,0,12,0,100],0],
+ ['自定义组合','混合调整颧弓、下颌角和上下颌的突出程度。',[65,60,60,45],0]
+]
+const $=id=>document.getElementById(id)
+const reference=50
+const icon=name=>'<i data-lucide="'+name+'"></i>'
+const gauss=(v,w)=>Math.exp(-v*v/w/w)
+const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
+export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty,closePanels,mobile}){
+ const root=new T.Group()
+ root.visible=false
+ scene.add(root)
+ const heads=[new T.Group(),new T.Group()]
+ heads.forEach(m=>root.add(m))
+ const skinMat=new T.MeshStandardMaterial({color:0xf0b89a,roughness:.79,side:T.DoubleSide,vertexColors:true})
+ skinMat.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 skinPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n skinPos=position;')
+  shader.fragmentShader='varying vec3 skinPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   float grain=fract(sin(dot(floor(skinPos*2.6),vec3(12.9898,78.233,34.975)))*43758.5453);
+   diffuseColor.rgb*=.97+.05*grain;
+   float edge=smoothstep(-34.,-15.,skinPos.y);
+   diffuseColor.rgb*=.38+edge*.62;`)
+ }
+ const colors={2812:0x39271f,2813:0x302925,2814:0xb65c58,1289:0xf6eee7,1297:0x4c3020,1340:0xf6eee7,1348:0x4c3020,1317:0xf9f5ee,1368:0xf9f5ee}
+ const nodes=[]
+ const parameters=['颧骨外扩','下颌角外扩','上颌前后','下颌前后','前牙垂直重叠']
+ for(const id of Object.keys(byId)){
+  if(!/^\d+$/.test(id))continue
+  const ref=byId[id],skin=skinIds.includes(id)
+  const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):ref.material.clone()
+  if(!skin){mat.onBeforeCompile=ref.material.onBeforeCompile;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
+  if(id==='1289'||id==='1340'){
+   mat.roughness=.22
+   mat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 eyePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n eyePos=position;')
+    shader.fragmentShader='varying vec3 eyePos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 p=vec2(eyePos.x-(eyePos.x>0.?29.8:-31.1),eyePos.y-95.8);
+    float r=length(p);
+    float fiber=.5+.5*sin(atan(p.x,p.y)*45.+r*1.7);
+    vec3 iris=mix(vec3(.035,.015,.008),vec3(.145,.063,.025),fiber*.65+.25);
+    iris=mix(iris,vec3(.012,.008,.006),smoothstep(4.65,5.6,r));
+    iris=mix(vec3(.004,.003,.002),iris,smoothstep(2.2,2.8,r));
+    diffuseColor.rgb=mix(iris,diffuseColor.rgb,smoothstep(5.5,5.9,r));
+    diffuseColor.rgb+=vec3(.75)*(1.-smoothstep(.5,.95,length(p-vec2(-1.65,1.8))));`)
+   }
+  }
+  const items=heads.map(head=>{
+   const geo=ref.geometry.clone()
+   const mesh=new T.Mesh(geo,mat)
+   head.add(mesh)
+   return mesh
+  })
+  const point=ref.geometry.attributes.position
+   const weights=new Float32Array(point.count*5)
+  const tint=new Float32Array(point.count*3)
+  for(let i=0;i<point.count;i++){
+   const x=Math.abs(point.getX(i)),y=point.getY(i),z=point.getZ(i)
+   weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),ramp(x,16,59)*gauss(y-20,33)*ramp(z,-15,33),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*5)
+   if(id==='2810'){
+    const blush=gauss(x-43,18)*gauss(y-73,14)*ramp(z,30,57)
+    const shadow=gauss(y-98,11)*gauss(x-31,18)*ramp(z,31,57)
+    const nostril=gauss(x-11,4)*gauss(y-56,3)*ramp(z,84,92)
+    const beard=gauss(y-8,31)*ramp(z,24,55)
+    const temple=gauss(x-62,15)*gauss(y-96,34)
+    const v=1-shadow*.39-nostril*.72-beard*.16-temple*.10
+    tint.set([v,v-blush*.21,v-blush*.17],i*3)
+   }
+  }
+  if(id==='2810')items.forEach(m=>m.geometry.setAttribute('color',new T.BufferAttribute(tint.slice(),3)))
+  nodes.push({id,items,ref,weights,skin})
+ }
+ let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
+ const skin=nodes.find(n=>n.id==='2810')
+ const originalTint=skin.items[0].geometry.attributes.color.array
+ const mask=new Float32Array(skin.ref.geometry.attributes.position.count)
+ const lipMask=new Float32Array(byId['2814'].geometry.attributes.position.count)
+ const maxDepth=12
+ let radius=32,intensity=5
+ const ray=new T.Raycaster()
+ const cursor=document.createElement('div')
+ cursor.id='brushCursor'
+ $('stage').appendChild(cursor)
+ const canvas=renderer.domElement
+ function updateBrush(){
+  const tint=skin.items[1].geometry.attributes.color
+  for(let i=0;i<mask.length;i++){
+   const a=brush?Math.min(.46,mask[i]*.075):0
+   const j=i*3
+   tint.setXYZ(i,originalTint[j]*(1-a),originalTint[j+1]*(1-a)+a*1.1,originalTint[j+2]*(1-a)+a*1.4)
+  }
+  tint.needsUpdate=true
+  const depth=Math.max(...mask,...lipMask)
+  if($('brushDepth'))$('brushDepth').textContent=depth.toFixed(1)+' mm'
+  if($('undo'))$('undo').disabled=!history.length
+  if($('clearBrush'))$('clearBrush').disabled=!depth
+  dirty()
+ }
+ function measure(){
+  const output=$('measure')
+  if(!output)return
+  const row=(name,vals)=>'<div>'+name+'<b>'+vals[0].toFixed(1)+' → '+vals[1].toFixed(1)+' mm</b></div>'
+  const widths=(y0,y1)=>nodes.find(n=>n.id==='2810').items.map(mesh=>{
+   const p=mesh.geometry.attributes.position
+   let min=Infinity,max=-Infinity
+   for(let i=0;i<p.count;i++){
+    if(p.getY(i)<y0||p.getY(i)>y1||p.getZ(i)<0)continue
+    min=Math.min(min,p.getX(i))
+    max=Math.max(max,p.getX(i))
+   }
+   return max-min
+  })
+  const lipMeshes=nodes.find(n=>n.id==='2814').items
+  const lips=lipMeshes.map(mesh=>mesh.geometry.boundingBox.max.z)
+  if(preset===2){
+   output.innerHTML='<span>参考模型 · 术前 → 术后示意</span><div>唇部前缘后移<b>'+Math.max(0,lips[0]-lips[1]).toFixed(1)+' mm</b></div>'
+   return
+  }
+  if(preset===3||preset===4){
+   const gap=heads.map((h,i)=>nodes.find(n=>n.id==='1265').items[i].geometry.boundingBox.max.z-nodes.find(n=>n.id==='1258').items[i].geometry.boundingBox.max.z)
+   output.innerHTML='<span>参考模型 · 术前 → 术后示意</span>'+row('前牙水平覆盖',gap)
+   return
+  }
+  output.innerHTML='<span>参考模型 · 术前 → 术后示意</span>'+(preset===0?row('面中部宽度',widths(66,82)):preset===1?row('下脸宽度',widths(17,28)):preset===6?row('面中部宽度',widths(66,82))+row('下脸宽度',widths(17,28))+'<div>唇部前缘变化<b>'+Math.abs(lips[0]-lips[1]).toFixed(1)+' mm</b></div>':row('前牙重叠',heads.map((h,i)=>nodes.find(n=>n.id==='1258').items[i].geometry.boundingBox.max.y-nodes.find(n=>n.id==='1265').items[i].geometry.boundingBox.min.y)))
+ }
+ function update(){
+  for(const {id,items,ref,skin,weights} of nodes){
+   for(let side=0;side<2;side++){
+    const mesh=items[side]
+    const key=ref.userData.key
+    const isDental=key==='teeth'||key==='gum'
+    mesh.visible=display===0?skin:display===1?!skin:isDental
+    if(!mesh.visible&&!['2810','2814','1258','1265'].includes(id))continue
+    const g=mesh.geometry,buf=g.attributes.position,base=ref.geometry.attributes.position
+    const ratio=side?1-amount/reference:1
+    const a=values[0]*.13,b=values[1]*.14,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
+    const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
+    for(let i=0;i<buf.count;i++){
+     const x=base.getX(i),y=base.getY(i),z=base.getZ(i)
+     let dx=0,dy=0,dz=0
+     if(skin){
+      const w=i*5
+      const r=ratio
+      dx=Math.sign(x)*(a*weights[w]+b*weights[w+1])*r
+      dz=(a*.48*weights[w]+c*weights[w+2]+d*weights[w+3])*r
+      dy=-e*weights[w+4]*r
+      if(id==='1289'||id==='1340')dz+=.65
+      if(side&&(id==='2810'||id==='2814')){
+       const depth=id==='2810'?mask[i]:lipMask[i]
+       if(depth){
+        const lateral=ramp(Math.abs(x),14,56)
+        const forward=1-lateral
+        const norm=Math.hypot(lateral,forward)
+        dx-=Math.sign(x)*depth*lateral/norm
+        dz-=depth*forward/norm
+       }
+      }
+     }else{
+      const up=ref.userData.group==='up'
+      if(key==='lower'||!up&&isDental){
+       dx=Math.sign(x)*b*ramp(Math.abs(x),19,40)*gauss(y-24,30)*ramp(44-z,0,25)*ratio
+       dz=d*ramp(z,-8,36)*ratio
+       dy=(!up&&isDental?e*.32:0)*ratio-contactRelief*(isDental?1:ramp(z,8,45))
+      }
+      if(key==='upper'||up&&isDental){
+       dz=c*(isDental?1:ramp(87-y,0,29))*ratio
+       dy=-e*(isDental?1:ramp(87-y,0,29))*ratio
+      }
+      if(['3287','3392','3281','3386'].includes(id)){
+       dx=Math.sign(x)*a*ramp(Math.abs(x),34,60)*gauss(y-79,24)*ramp(z,-15,23)*ratio
+       dz=a*.3*ramp(Math.abs(x),30,57)*gauss(y-78,24)*ramp(z,14,38)*ratio
+      }
+     }
+     buf.setXYZ(i,x+dx,y+dy,z+dz)
+    }
+    buf.needsUpdate=true
+    g.computeVertexNormals()
+    g.computeBoundingSphere()
+    g.computeBoundingBox()
+   }
+  }
+  measure()
+  dirty()
+ }
+ function paint(on){
+  brush=on
+  orbit.enabled=!brush
+  canvas.classList.toggle('painting',brush)
+  cursor.style.display='none'
+  $('brush')?.classList.toggle('on',brush)
+  if($('brush'))$('brush').innerHTML=icon('focus')+(brush?'结束擦除':'局部擦除')
+  if($('brushOptions'))$('brushOptions').hidden=!brush
+  if($('brushTip'))$('brushTip').textContent=brush?'在术后脸上按住拖动。青色显示已涂区域，结束擦除后查看实际轮廓。':'在术后脸上涂抹可局部内收，和调整进度独立。'
+  if($('brush'))icons()
+  updateBrush()
+ }
+ function panel(){
+  $('scenes').innerHTML='<div class="heading">'+icon('layers')+'模拟场景</div>'+scenarios.map(([title],i)=>'<button class="scenario '+(i===preset?'on':'')+'" data-scenario="'+i+'">'+title+icon('chevron-right')+'</button>').join('')+'<div class="settings"><div class="heading">观察层</div><div class="tabs">'+['外观','骨骼','牙列'].map((n,i)=>'<button class="'+(i===display?'on':'')+'" data-display="'+i+'">'+n+'</button>').join('')+'</div></div>'
+  $('adjust').innerHTML='<div class="tag">外观模拟</div><h1>'+scenarios[preset][0]+'</h1><p>'+scenarios[preset][1]+'</p><div class="movement"><div>调整进度<span id="amountText">'+amount+'%</span></div><input type="range" id="amount" min="0" max="100" value="'+amount+'" style="--p:'+amount+'%"><div class="ends"><span>术前</span><span>完全调整</span></div></div><div class="row"><button id="brush" '+(display?'disabled':'')+'>'+icon('focus')+'局部擦除</button><button id="undo">'+icon('refresh-ccw')+'撤销擦除</button></div><div class="simnote">在右侧脸部涂抹，局部减弱突出。百分比表示模型形变进度。</div><details '+(preset===6?'open':'')+'><summary>自定义术前形态</summary>'+parameters.map((t,i)=>'<div class="movement"><div>'+t+'<span id="value'+i+'">'+values[i]+'</span></div><input type="range" data-param="'+i+'" min="'+(i===2||i===3?-100:0)+'" max="100" value="'+values[i]+'"></div>').join('')+'</details><button class="footbtn" id="replay">'+icon('play')+'播放术前术后变化</button><button class="footbtn" id="clearSim">'+icon('refresh-ccw')+'恢复当前场景</button>'
+  const slider=$('amount')
+  slider.nextElementSibling.innerHTML='<span>术前</span><button id="reference" title="回到参考轮廓">50% 参考</button><span>进一步调整</span>'
+  $('amountText').classList.toggle('extra',amount>reference)
+  $('adjust').querySelector('.simnote').outerHTML='<div id="brushTip" class="simnote"></div><div id="brushOptions" hidden><div class="movement"><div>笔刷大小<span id="radiusText">'+radius+'</span></div><input id="radius" type="range" min="16" max="48" value="'+radius+'"></div><div class="movement"><div>擦除力度<span id="strengthText">'+intensity+'</span></div><input id="strength" type="range" min="1" max="9" value="'+intensity+'"></div></div><div id="brushResult"><span>局部最大内收 <b id="brushDepth">0.0 mm</b></span><button id="clearBrush">清除</button></div>'
+  icons()
+  paint(brush)
+  $('undo').disabled=!history.length
+  $('adjust').querySelector('.movement').insertAdjacentHTML('afterend','<div id="measure"></div>')
+  measure()
+  if(preset!==6){
+   const mode=preset===0?3:preset===1?1:2
+   $('adjust').insertAdjacentHTML('beforeend','<button data-mode="'+mode+'" class="footbtn">查看相关手术演示 →</button>')
+  }
+ }
+ let playing=0,playEnd=reference
+ function change(v){
+  amount=v
+  $('amount').value=v
+  $('amount').style.setProperty('--p',v+'%')
+  $('amountText').classList.toggle('extra',v>reference)
+  $('amountText').textContent=v+'%'
+  update()
+ }
+ function select(i){
+  preset=i
+  values=[...scenarios[i][2]]
+  if(values.length===4)values.push(0)
+  amount=reference
+  mask.fill(0)
+  lipMask.fill(0)
+  history=[]
+  playing=0
+  paint(false)
+  display=i===5?2:0
+  panel()
+  update()
+  orient(scenarios[i][3])
+  if(mobile())closePanels()
+ }
+ $('scenes').onclick=e=>{
+  const d=e.target.closest('button')?.dataset
+  if(!d)return
+  if(d.scenario!==undefined)select(+d.scenario)
+  if(d.display!==undefined){
+   paint(false)
+   display=+d.display
+   panel()
+   update()
+   orient(display===2?0:-1)
+   if(mobile())closePanels()
+  }
+ }
+ $('adjust').oninput=e=>{
+  playing=0
+  if(e.target.id==='amount')change(+e.target.value)
+  else if(e.target.id==='radius'){
+   radius=+e.target.value
+   $('radiusText').textContent=radius
+  }else if(e.target.id==='strength'){
+   intensity=+e.target.value
+   $('strengthText').textContent=intensity
+  }
+  else if(e.target.dataset.param!==undefined){
+   const i=+e.target.dataset.param
+   values[i]=+e.target.value
+   $('value'+i).textContent=values[i]
+   update()
+  }
+ }
+ $('adjust').onclick=e=>{
+  const id=e.target.closest('button')?.id
+  if(id==='reference'){
+   playing=0
+   change(reference)
+  }
+  if(id==='brush'){
+   playing=0
+   paint(!brush)
+  if(brush&&mobile())closePanels()
+  }
+  if(id==='undo'&&history.length){
+   const old=history.pop()
+   mask.set(old.skin)
+   lipMask.set(old.lip)
+   updateBrush()
+   update()
+  }
+  if(id==='clearBrush'){
+   saveStroke()
+   mask.fill(0)
+   lipMask.fill(0)
+   updateBrush()
+   update()
+  }
+  if(id==='clearSim')select(preset)
+  if(id==='replay'){
+   paint(false)
+   playEnd=amount||reference
+   playing=performance.now()
+   if(mobile())closePanels()
+   dirty()
+  }
+ }
+ let down=false,stroke=null
+ function saveStroke(){
+  history.push({skin:mask.slice(),lip:lipMask.slice()})
+  if(history.length>30)history.shift()
+  return history.at(-1)
+ }
+ function stamp(e){
+  const rect=canvas.getBoundingClientRect()
+  cursor.style.left=e.clientX+'px'
+  cursor.style.top=e.clientY-rect.top+'px'
+  const r=radius
+  cursor.style.width=cursor.style.height=2*r*rect.height/(camera.top-camera.bottom)*camera.zoom*heads[1].scale.x+'px'
+  const point=new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height)
+  ray.setFromCamera(point,camera)
+  const lip=nodes.find(n=>n.id==='2814').items[1]
+  const mesh=skin.items[1]
+  const hit=ray.intersectObjects([mesh,lip])[0]
+  const local=hit&&mesh.worldToLocal(hit.point)
+  const valid=local&&local.y>=-5&&local.y<100&&local.z>0
+  cursor.style.display=valid?'block':'none'
+  if(!valid||!down)return
+  if(!stroke)stroke=saveStroke()
+  for(const [part,field,previous] of [[mesh,mask,stroke.skin],[lip,lipMask,stroke.lip]]){
+   const v=part.geometry.attributes.position
+   for(let i=0;i<v.count;i++){
+    const y=v.getY(i)
+    const dist=Math.hypot(v.getX(i)-local.x,y-local.y,v.getZ(i)-local.z)
+    if(dist>=r)continue
+    const weight=(1-ramp(dist,0,r))*ramp(y,-12,8)*(1-ramp(y,84,102))
+    field[i]=Math.max(field[i],Math.min(maxDepth,previous[i]+intensity*weight))
+   }
+  }
+  updateBrush()
+  update()
+ }
+ canvas.addEventListener('pointerdown',e=>{
+  if(!brush||!root.visible)return
+  down=true
+  stroke=null
+  canvas.setPointerCapture(e.pointerId)
+  stamp(e)
+ })
+ canvas.addEventListener('pointermove',e=>{if(brush&&root.visible)stamp(e)})
+ canvas.addEventListener('pointerleave',()=>cursor.style.display='none')
+ canvas.addEventListener('pointerup',()=>down=false)
+ canvas.addEventListener('pointercancel',()=>down=false)
+ function render(){
+  if(playing){
+   const t=Math.min(1,(performance.now()-playing)/3000)
+   change(Math.round(t*playEnd))
+   if(t>=1)playing=0
+   else requestAnimationFrame(dirty)
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight
+  const vert=mobile()&&w/h<.85
+  const span=vert?camera.top-camera.bottom:camera.right-camera.left
+  const scale=display===2?2.45:vert?1.04:1
+  const offset=new T.Vector3(vert?0:1,vert?-1:0,0).applyQuaternion(camera.quaternion).multiplyScalar(span*.245/camera.zoom)
+  const center=new T.Vector3(0,display===2?33:100,display===2?48:0)
+  heads.forEach((head,i)=>{
+   head.scale.setScalar(scale)
+   head.position.copy(center).multiplyScalar(1-scale).addScaledVector(offset,i?1:-1)
+  })
+  if(display===2)heads.forEach(h=>h.position.add(new T.Vector3(0,67,-48)))
+  if(vert)heads.forEach(h=>h.position.y+=28)
+  const label=$('compareLabels')
+  label.classList.toggle('vertical',vert)
+  label.style.left=canvas.offsetLeft+'px'
+  label.style.width=w+'px'
+  renderer.render(scene,camera)
+ }
+ return {root,show(){paint(false);panel();update()},render,stop(){paint(false);playing=0}}
+}

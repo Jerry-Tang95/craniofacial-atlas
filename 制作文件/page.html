@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>颌面图谱 · 3D 解剖与手术演示</title><style>/*STYLE*/</style></head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 40 42" width="35" height="37" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M20 2 37 11.5V31L20 40 3 31V11.5Z M3 11.5 20 21 37 11.5 M20 21V40 M11 7 28 16.5V25L20 30 12 25V16.5L29 7 M12 25 3 31 M28 25 37 31"/></svg><b>颌面图谱</b><span>3D ANATOMY</span></div>
+<nav id="nav"><button data-mode="0" class="on">解剖探索</button><button data-mode="1">下颌角手术</button><button data-mode="3">颧骨颧弓手术</button><button data-mode="2">正颌手术</button><button data-mode="4">外观模拟</button></nav>
+<div class="actions"><button id="help" title="使用说明"><i data-lucide="circle-help"></i><span>使用说明</span></button><button id="full" title="全屏"><i data-lucide="maximize"></i></button></div>
+</header>
+<main>
+<div id="stage"><canvas id="view"></canvas><div id="pins"></div><div id="hint"><i data-lucide="mouse-pointer-2"></i>拖动旋转 · 滚轮缩放 · 点击查看结构</div></div>
+<div id="compareLabels" hidden><b>术前</b><b>术后示意</b></div>
+<aside class="panel" id="scenes"></aside>
+<aside class="panel" id="adjust"></aside>
+<aside class="panel" id="left">
+<div class="heading"><i data-lucide="layers"></i>解剖分层<button class="small" id="showAll">全部显示</button></div>
+<div id="layers"></div>
+<div class="settings">
+<button id="xray"><i data-lucide="scan-line"></i>骨骼透视<em></em></button>
+<button id="labels" class="on"><i data-lucide="tags"></i>结构标注<em></em></button>
+<div class="slide"><div><i data-lucide="box"></i>拆解程度<span id="pct">0%</span></div><input id="spread" type="range" min="0" max="100" value="0"><div class="ends"><span>复位</span><span>完全拆解</span></div></div>
+</div>
+</aside>
+<aside class="panel" id="right"><div id="info"></div></aside>
+<div id="dock">
+<button data-view="0" title="正面"><i data-lucide="scan-face"></i>正面</button>
+<button data-view="1" title="左侧"><i data-lucide="arrow-left"></i>左侧</button>
+<button data-view="2" title="右侧"><i data-lucide="arrow-right"></i>右侧</button>
+<button data-view="3" title="下方"><i data-lucide="arrow-down"></i>下方</button>
+<span></span><button id="rotate" title="自动旋转"><i data-lucide="rotate-3d"></i></button><button id="reset" title="重置视图"><i data-lucide="refresh-ccw"></i></button>
+</div>
+<div id="mobile"><button id="showLayers"><i data-lucide="layers"></i>分层</button><button id="showInfo"><i data-lucide="book-open"></i>讲解</button></div>
+</main>
+<footer><span><i data-lucide="info"></i>解剖与手术教学示意 · 神经走行及骨段移动因人而异</span><button id="sources">模型与医学资料 <i data-lucide="arrow-up-right"></i></button></footer>
+<dialog><button id="close" title="关闭"><i data-lucide="x"></i></button><div id="modal"></div></dialog>
+<script id="data" type="application/json">/*DATA*/</script><script>/*APP*/</script></body></html>

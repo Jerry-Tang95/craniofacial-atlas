@@ -1,0 +1,115 @@
+import json, numpy as np, trimesh as ts, manifold3d as md, base64
+from pathlib import Path
+data={}
+meshes={}
+def encode(a):
+ return base64.b64encode(a.tobytes()).decode()
+def store(key,m,planes=[]):
+ v=m.vertices
+ f=m.faces
+ caps=np.zeros(len(f),bool)
+ for n,d in planes:
+  caps|=(np.abs(v[f]@n-d)<.002).all(axis=1)
+ edges=ts.grouping.group_rows(np.sort(ts.geometry.faces_to_edges(f[caps]),axis=1),require_count=1)
+ lines=ts.geometry.faces_to_edges(f[caps])[edges] if caps.any() else []
+ data[key]=[encode(v.astype('f')),encode(m.vertex_normals.astype('f')),encode(np.concatenate([f[~caps],f[caps]]).astype('u2')),int(caps.sum()*3),encode(v[lines].astype('f'))]
+def make(m):
+ a=md.Manifold(md.Mesh(m.vertices.astype('f'),m.faces.astype('u4')))
+ assert a.status()==md.Error.NoError
+ return a
+def out(a):
+ p=a.to_mesh()
+ return ts.Trimesh(p.vert_properties,p.tri_verts,process=False)
+def cut(m,n,d):
+ n=np.array(n,dtype=float)
+ return m.split_by_plane(n,d/np.linalg.norm(n))
+for p in json.load(open('hi.json'))['parts']:
+ path=Path('meshes/'+p['id']+'.bin')
+ if not path.exists():continue
+ v=np.fromfile(path,'f',p['vertexCount']*3).reshape(-1,3)*1000
+ v[:,1]-=1500
+ f=np.fromfile(path,'u4',offset=p['indices']).reshape(-1,3)
+ m=ts.Trimesh(v,f)
+ k=p['id'][2:]
+ if k=='2810':
+  m=m.slice_plane([0,-35,0],[0,1,0])
+  m=m.slice_plane([0,0,-108],[0,0,1])
+  m.remove_unreferenced_vertices()
+  m=m.split(only_watertight=False)[0]
+  print('skin',m.bounds,len(m.vertices))
+ meshes[k]=m
+ store(k,m)
+ if k in ['3269','3375','3273','3379','3395']:
+  top,bottom=cut(make(m),[0,1,0],72)
+  store(k+'a',out(top),[([0,1,0],72)])
+  store(k+'b',out(bottom),[([0,1,0],72)])
+for s,cheek,temple in [(1,'3287','3281'),(-1,'3392','3386')]:
+ for k,planes in [(cheek,[([s,0,0],44),([0,-1,0],-91)]),(temple,[([s,0,0],54),([0,-1,0],-99),([0,0,1],9)])]:
+  original=make(meshes[k])
+  segment=original
+  for n,d in planes:
+   segment,_=cut(segment,n,d)
+  store(k+'c',out(original-segment),planes)
+  store(k+'d',out(segment),planes)
+  print(k,out(segment).bounds)
+jaw=make(meshes['3289'])
+normal=[0,1,.54]
+for level in range(1,9):
+ d=30+level
+ planes=[(normal,d),([0,1,1.12],d+12)]
+ keep,piece=cut(jaw,normal,d)
+ chin,piece=cut(piece,*planes[1])
+ keep=keep+chin
+ store('angle_'+str(level),out(keep),planes)
+ for s in [-1,1]:
+  part,_=cut(piece,[s,0,0],0)
+  store('angle_'+str(level)+'_'+str(s),out(part),planes)
+ data['angle_'+str(level)].append(round(piece.volume()/1000,2))
+# Split the buccal and lingual portions before the anterior vertical face.
+planes=[]
+lowerjaw=None
+rami={}
+for s in [-1,1]:
+ n=[s,-.14,.04]
+ d=34.2
+ side,_=cut(jaw,[s,0,0],0)
+ lateral,inner=cut(side,n,d)
+ proximal,lower=cut(lateral,[0,0,-1],-31)
+ high,base=cut(inner,[0,1,0],54)
+ upper,rest=cut(high,[0,0,-1],-31)
+ tail,base=cut(base,[0,0,-1],-6)
+ proximal=proximal+upper+tail
+ distal=base+lower+rest
+ lowerjaw=distal if lowerjaw is None else lowerjaw+distal
+ planes.extend([(n,d),([0,0,1],31),([0,1,0],54),([0,0,1],6)])
+ rami[s]=proximal
+ store('ramus'+str(s),out(proximal),planes)
+ print('ramus',s,out(proximal).bounds)
+store('body',out(lowerjaw),planes)
+for sign in [1,-1]:
+ delta=sign*2.4
+ moving=lowerjaw.translate([0,0,delta])
+ if sign==1:
+  def settle(vertex):
+   x,y,z=vertex
+   return [x,y-1.15*max(0,min(1,(z-8)/37)),z]
+  moving=moving.warp(settle)
+ fixed=rami[1]+rami[-1]
+ # Trim the interfering portion on the inside of the split.
+ moving=moving-fixed
+ store('post'+str(sign),out(moving))
+ print('split',sign,'contact', (moving+fixed).decompose().__len__(), 'parts')
+for k in ['3269','3375','3273','3379','3395','3287','3392','3281','3386']:
+ m=meshes[k].copy()
+ x,y,z=m.vertices.T
+ if k in ['3269','3375','3273','3379','3395']:
+  move=np.clip((76-y)/8,0,1)
+  m.vertices[:,2]+=2.4*move
+ else:
+  move=np.clip((np.abs(x)-42)/8,0,1)*np.clip((94-y)/7,0,1)*np.clip((z-6)/7,0,1)
+  m.vertices[:,0]-=np.sign(x)*3*move
+ store('fixed'+k,m)
+Path('geometry.json').write_text(json.dumps(data))
+from anchors import targets
+targets(data)
+print(len(data),[(k,len(data[k][0]),data[k][3]) for k in data if not k.isdigit()])
