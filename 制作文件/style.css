@@ -134,3 +134,65 @@ details .movement{margin-bottom:10px}
 @media(max-width:820px){nav button{padding:7px clamp(4px,1.3vw,10px);font-size:12px}}
 @media(max-width:365px){nav button{font-size:11px;gap:0}nav{gap:0}}
 @media(max-width:960px){.panel{z-index:3}#mobile{z-index:4}#compareLabels.vertical b+b{top:46%}#compareLabels.vertical b{left:14%;padding:6px 10px}}
+#openPhotos{width:100%;margin-bottom:18px;background:#1e4145;border:1px solid #62e6ce60;color:var(--mint);padding:12px;justify-content:flex-start}
+#openPhotos svg:last-child{margin-left:auto}
+#photos{width:min(1500px,97vw);height:94dvh;max-height:none;padding:0;background:#111c28}
+#photos[open]{display:flex;flex-direction:column}
+#photos header{height:62px;gap:16px;justify-content:flex-start;padding:0 22px}
+#photos header strong{font-size:19px}
+#photos header span{color:var(--muted);font-size:12px}
+#photoExit{margin-left:auto;padding:9px 15px;border:1px solid var(--border)}
+#photoWorkspace{display:grid;grid-template-columns:225px minmax(0,1fr) 268px;flex:1;min-height:0}
+#photoWorkspace section{padding:22px 18px;overflow:auto}
+#photoWorkspace h2{font-size:17px}
+#photoWorkspace p{font-size:12px;color:var(--muted);margin:14px 0;line-height:1.8}
+#photoFiles,#photoControls{background:#152433;border-right:1px solid var(--border)}
+#photoControls{border-left:1px solid var(--border)}
+#photoList>div{display:flex;gap:5px;margin-bottom:9px}
+#photoList button,#photoControls>button,#triptych,#forgetPhotos,#alignTools button{font-size:13px;min-height:39px;padding:9px 8px;border:1px solid #ffffff24;width:100%}
+#photoList button{justify-content:flex-start;flex:1;border-style:dashed}
+#photoList canvas{width:34px;height:42px;object-fit:cover;border-radius:4px}
+#photoList select{background:#1e3443;border:1px solid #ffffff22;border-radius:7px;width:55px;font-size:12px}
+#photos canvas{position:static;display:block;cursor:default}
+#triptych,#photoExport{background:var(--mint);color:#102c32;font-weight:650}
+#photoStage{display:flex;flex-direction:column;align-items:center;gap:15px;background:radial-gradient(ellipse at center,#2c4253,#101b26)}
+#photoTabs{display:flex;gap:5px;padding:4px;background:#0d1721;border-radius:10px}
+#photoTabs button{padding:8px 20px;color:#b6c7d6}
+#photoTabs button.on{background:#234043;color:var(--mint)}
+#photoPair{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;gap:12px;width:100%;overflow:hidden}
+#photoPair[hidden]{display:none}
+.photoCard{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:calc(50% - 6px)}
+.photoCard b{font-size:13px;color:#dbe4ef}
+.photoCard+.photoCard b{color:var(--mint)}
+#beforePhoto{position:relative}
+.photoCard canvas{border-radius:9px;box-shadow:0 5px 22px #070f183a}
+#markers{position:absolute;inset:0;pointer-events:none}
+.photoPoint{position:absolute;transform:translate(-50%,-50%);padding:6px 8px;font-size:12px;color:white;background:#0b1e2bd6;border:1px solid var(--mint);pointer-events:auto;touch-action:none;cursor:move}
+.photoPoint:before{content:'';width:6px;height:6px;background:var(--mint);border-radius:50%}
+#photoPrompt{margin:auto;color:#c2d1dd;text-align:center;line-height:1.8;font-size:14px}
+#photoNotice{min-height:20px;font-size:12px;color:var(--mint);text-align:center}
+#photoRanges label{display:grid;grid-template-columns:1fr auto;gap:4px;margin-bottom:15px;font-size:13px}
+#photoRanges output{color:var(--mint)}
+#photoRanges input{grid-column:1/3}
+#photoControls>button,#alignTools button{margin-top:10px}
+#photoControls .row button{font-size:12px}
+#photoCompare{touch-action:none;user-select:none}
+@media(max-width:1080px){#photoWorkspace{grid-template-columns:180px minmax(0,1fr) 220px}#photoWorkspace section{padding:16px 12px}}
+@media(max-width:820px){
+ #photos{width:98vw;height:96dvh}
+ #photos header{padding:0 12px;height:50px}
+ #photos header span{display:none}
+ #photoWorkspace{display:flex;flex-direction:column;overflow:auto}
+ #photoWorkspace section{overflow:visible;padding:14px}
+ #photoFiles{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ #photoFiles h2,#photoList,#photoFiles p{grid-column:1/3;margin:0}
+ #photoList{display:flex;gap:5px}
+ #photoList>div{flex:1;flex-direction:column;margin:0}
+ #photoList button{font-size:11px;justify-content:center;flex-wrap:wrap;padding:6px 3px}
+ #photoList select{width:100%;height:28px}
+ #photoStage{min-height:300px;flex:none;height:clamp(310px,46dvh,550px);gap:8px}
+ #photoControls{padding-bottom:34px}
+ #photoTabs button{padding:6px 14px}
+ #photoRanges{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ #photoNotice{font-size:11px}
+}

@@ -6,6 +6,7 @@ import {N8AOPass} from 'n8ao'
 import {createIcons,Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,MousePointer2,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft} from 'lucide'
 import {layers,details,procedures} from './content.js'
 import {createSimulator} from './simulator.js'
+import {createPhotoSimulator} from './photos.js'
 const $=id=>document.getElementById(id), all=s=>document.querySelectorAll(s)
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const icons=()=>createIcons({icons:{Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,MousePointer2,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft}})
@@ -452,6 +453,7 @@ document.addEventListener('click',e=>{
  else if(id==='help')modal(guide)
  else if(id==='sources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a>')
  else if(id==='close')document.querySelector('dialog').close()
+ else if(id==='openPhotos')photoSimulator.open()
  else if(id==='full'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}
  else if(id==='showLayers'||id==='showInfo'){
   const target=$(mode===4?(id==='showLayers'?'scenes':'adjust'):(id==='showLayers'?'left':'right'))
@@ -557,6 +559,7 @@ function render(now){
  dirty=false
 }
 const simulator=createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty:()=>dirty=true,closePanels,mobile})
+const photoSimulator=createPhotoSimulator()
 sync()
 dimensions()
 orient()
