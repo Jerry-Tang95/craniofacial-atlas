@@ -33,7 +33,7 @@
 <footer><span><i data-lucide="info"></i>解剖与手术教学示意 · 神经走行及骨段移动因人而异</span><button id="sources">模型与医学资料 <i data-lucide="arrow-up-right"></i></button></footer>
 <dialog><button id="close" title="关闭"><i data-lucide="x"></i></button><div id="modal"></div></dialog>
 <dialog id="photos" aria-label="三视图模拟">
- <header><strong>三视图建模</strong><span>本地照片 · 3D 轮廓模拟</span><button id="photoExit">返回图谱</button></header>
+ <header><strong>三视图模拟</strong><span>本地照片 · 轮廓形变示意</span><button id="photoExit">返回图谱</button></header>
  <div id="photoWorkspace">
   <section id="photoFiles">
    <h2>导入照片</h2>
@@ -46,27 +46,25 @@
   <section id="photoStage">
    <div id="photoTabs"></div>
    <div id="photoPair">
-    <div class="photoCard" id="calibration"><div id="beforePhoto"><canvas id="originalPhoto"></canvas><div id="markers"></div></div></div>
-    <div id="modelPair"><div id="modelNames"><b>术前</b><b>术后示意</b></div><canvas id="alteredPhoto"></canvas></div>
+    <div class="photoCard"><b>术前</b><div id="beforePhoto"><canvas id="originalPhoto"></canvas><div id="markers"></div></div></div>
+    <div class="photoCard"><b>术后示意</b><canvas id="alteredPhoto"></canvas></div>
    </div>
    <div id="photoPrompt">上传正面及左右侧面照片，或导入一张横排三视图。</div>
    <div id="photoNotice" role="status"></div>
   </section>
   <section id="photoControls">
    <h2>轮廓调整</h2>
-   <p>拖动模型同步旋转，滚轮或双指缩放。滑块向右内收，向左增加突出。</p>
+   <p>三个角度同步调整。向右内收，向左增加突出。</p>
    <div id="photoRanges"></div>
-   <div class="row"><button id="photoReset">还原轮廓</button><button id="photoAlign">校准位置</button></div>
+   <div class="row"><button id="photoReset">还原照片</button><button id="photoAlign">校准位置</button></div>
    <div id="alignTools" hidden>
     <p>在术前照片上拖动标记，分别对准颧骨、下颌角和嘴唇。每个角度独立校准。</p>
     <button id="flipProfile">切换朝向</button>
     <button id="resetMarkers">重置标记</button>
    </div>
-   <button id="photoSurface">查看素色模型</button>
-   <button id="photoMesh">显示三维网格</button>
-   <button id="photoCompare">按住查看术前</button>
+   <button id="photoCompare">按住查看原图</button>
    <button id="photoExport">保存当前对比图</button>
-   <p>三视图拟合的外表模型。遮挡区域使用估算曲面，不能预测真实术后效果。</p>
+   <p>仅模拟照片外观，无法从照片判断骨骼、咬合或预测真实术后效果。</p>
   </section>
  </div>
 </dialog>
