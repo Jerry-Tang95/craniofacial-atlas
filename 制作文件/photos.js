@@ -1,4 +1,4 @@
-import * as T from 'three'
+import {makeViewer} from './photo-head.js'
 const $=id=>document.getElementById(id)
 const views=['正面','左侧','右侧']
 const regions=['颧骨','下颌角','嘴唇']
@@ -38,93 +38,12 @@ function split(canvas){
   return makePhoto(source,i)
  })
 }
-function createWarp(){
- const renderer=new T.WebGLRenderer({canvas:$('alteredPhoto'),alpha:true,preserveDrawingBuffer:true})
- const scene=new T.Scene()
- const camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
- camera.position.z=1
- const uniforms={
-  photo:{value:null},direction:{value:0},power:{value:new T.Vector4()},
-  points:{value:regions.map(()=>new T.Vector2())}
- }
- const material=new T.ShaderMaterial({uniforms,vertexShader:`
- varying vec2 coord;
- void main(){coord=vec2(uv.x,1.-uv.y);gl_Position=vec4(position.xy,0.,1.);}
- `,fragmentShader:`
- varying vec2 coord;
- uniform sampler2D photo;
- uniform float direction;
- uniform vec4 power;
- uniform vec2 points[3];
- float influence(vec2 p,vec2 center,vec2 radius){
-  vec2 delta=(p-center)/radius;
-  return exp(-dot(delta,delta)*1.65);
- }
- void main(){
-  vec2 p=coord;
-  vec2 src=p;
-  bool front=direction==0.;
-  for(int i=0;i<2;i++){
-   vec2 center=points[i];
-   vec2 radii=vec2(i==0?.14:.17,i==0?.075:.115);
-   if(front){
-    float mid=points[2].x;
-    vec2 other=vec2(2.*mid-center.x,center.y);
-    float a=influence(p,center,radii);
-    float b=influence(p,other,radii);
-    src.x+=sign(center.x-mid)*(a-b)*power[i]*.042;
-   }else{
-    float v=influence(p,center,radii);
-    src.x+=direction*v*power[i]*(i==0?.017:.035);
-    if(i==1)src.y+=v*power[i]*.015;
-   }
-  }
-  vec2 lip=points[2];
-  float upper=influence(p,lip-vec2(0.,.018),vec2(.095,.046));
-  float lower=influence(p,lip+vec2(0.,.022),vec2(.1,.055));
-  if(front){
-   src.y+=.009*(lower*power.w-upper*power.z);
-   src.x+=(p.x-lip.x)*.18*(upper*power.z+lower*power.w);
-  }else{
-   src.x+=direction*.034*(upper*power.z+lower*power.w);
-   src.x+=direction*.014*influence(p,lip+vec2(0.,.11),vec2(.13,.085))*power.w;
-  }
-  vec2 edge=min(p,1.-p);
-  src=mix(p,src,smoothstep(0.,.025,min(edge.x,edge.y)));
-  src=clamp(src,0.,1.);
-  gl_FragColor=texture2D(photo,vec2(src.x,1.-src.y));
- }`})
- scene.add(new T.Mesh(new T.PlaneGeometry(2,2),material))
- let active=null
- function clear(){
-  uniforms.photo.value?.dispose()
-  uniforms.photo.value=null
-  active=null
-  renderer.clear()
- }
- return {clear,draw(item,index,levels){
-  if(active!==item){
-   clear()
-   active=item
-   const source=item.canvas
-   renderer.setSize(source.width,source.height,false)
-   const texture=new T.CanvasTexture(source)
-   texture.generateMipmaps=false
-   texture.minFilter=T.LinearFilter
-   uniforms.photo.value=texture
-  }
-  uniforms.direction.value=index?item.dir:0
-  uniforms.power.value.fromArray(levels.map(v=>v/100))
-  item.points.forEach((pt,i)=>uniforms.points.value[i].fromArray(pt))
-  renderer.render(scene,camera)
- }}
-}
 export function createPhotoSimulator(){
  const dialog=$('photos')
  const input=$('photoInput')
  const before=$('originalPhoto')
  const after=$('alteredPhoto')
- let photos=[null,null,null],index=0,slot=0,align=false,peek=false,warp,request=0
+ let photos=[null,null,null],index=0,slot=0,align=false,peek=false,viewer,request=0,modelReady=false,angle=0,plain=false,wire=false
  const levels=[0,0,0,0]
  const notify=text=>$('photoNotice').textContent=text
  $('photoRanges').innerHTML=controls.map((name,i)=>'<label><span>'+name+'</span><output>0</output><input type="range" aria-label="'+name+'" data-level="'+i+'" min="-100" max="100" value="0"></label>').join('')
@@ -138,14 +57,15 @@ export function createPhotoSimulator(){
  function render(){
   const item=photos[index]
   if(!item)return
-  warp.draw(item,index,peek?[0,0,0,0]:levels)
+  if(modelReady&&!align)viewer.adjust(levels,peek)
  }
  function resize(){
   if(!dialog.open||!photos[index])return
   const area=$('photoPair')
-  const scale=Math.min((area.clientWidth-12)/2/before.width,(area.clientHeight-35)/before.height)
+  if(!align){viewer.resize();return}
+  const scale=Math.min((area.clientWidth-12)/before.width,(area.clientHeight-10)/before.height)
   if(scale<=0)return
-  for(const canvas of [before,after]){
+  for(const canvas of [before]){
    canvas.style.width=before.width*scale+'px'
    canvas.style.height=before.height*scale+'px'
   }
@@ -178,14 +98,21 @@ export function createPhotoSimulator(){
  }
  function display(){
   const item=photos[index]
+  const complete=photos.every(Boolean)
+  if(!complete)align=true
+  $('calibration').hidden=!align
+  $('modelPair').hidden=align
   $('photoPair').hidden=!item
   $('photoPrompt').hidden=!!item
   $('alignTools').hidden=!align||!item
   $('photoAlign').textContent=align?'完成校准':'校准位置'
   $('flipProfile').hidden=index===0
   $('photoControls').querySelectorAll('input,button').forEach(el=>el.disabled=!item)
+  $('photoAlign').disabled=!complete
+  $('photoControls').querySelectorAll('input,#photoReset,#photoCompare,#photoExport,#photoSurface,#photoMesh').forEach(el=>el.disabled=align||!complete)
   $('forgetPhotos').disabled=!photos.some(Boolean)
   $('photoTabs').innerHTML=views.map((name,i)=>'<button data-photo-view="'+i+'" '+(!photos[i]?'disabled':'')+' class="'+(i===index?'on':'')+'">'+name+'</button>').join('')
+  if(!align)$('photoTabs').innerHTML=['正面','左侧','右侧','斜侧'].map((name,i)=>'<button data-photo-view="'+i+'" class="'+(i===angle?'on':'')+'">'+name+'</button>').join('')
   $('photoList').replaceChildren()
   photos.forEach((photo,i)=>{
    const row=document.createElement('div')
@@ -208,7 +135,9 @@ export function createPhotoSimulator(){
       photos[k].dir=k===1?-1:1
       photos[k].points=defaults(k,photos[k].dir)
      }
-     index=j
+     align=true
+     modelReady=false
+     index=photos[j]?j:i
      display()
     }
     row.append(btn,swap)
@@ -220,11 +149,18 @@ export function createPhotoSimulator(){
    before.width=item.canvas.width
    before.height=item.canvas.height
    before.getContext('2d').drawImage(item.canvas,0,0)
+   if(!align&&!modelReady){
+    viewer.load(photos)
+    viewer.view(angle)
+    viewer.plain(plain)
+    viewer.wire(wire)
+    modelReady=true
+   }
    resize()
    render()
   }else{
    before.width=before.height=1
-   warp?.clear()
+   viewer?.dispose()
   }
   markers()
  }
@@ -255,15 +191,23 @@ export function createPhotoSimulator(){
     photos[dest]=makePhoto(source,dest)
     index=dest
    }
-   align=true
+   modelReady=false
+   align=!photos.every(Boolean)
+   if(!align){index=0;angle=0}
    display()
-   notify('请将标记拖到对应位置。侧面朝向相反时，可切换朝向。')
+   notify(align?'请继续导入其他角度的照片。':'拖动旋转模型，可点击校准位置修正各角度标记。')
   }catch(e){notify('无法读取照片，请检查文件格式和排列方式。')}
   finally{input.value=''}
  }
  $('photoTabs').onclick=e=>{
   const btn=e.target.closest('button')
   if(!btn)return
+  if(!align){
+   angle=+btn.dataset.photoView
+   viewer.view(angle)
+   $('photoTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===btn))
+   return
+  }
   index=+btn.dataset.photoView
   peek=false
   display()
@@ -281,6 +225,8 @@ export function createPhotoSimulator(){
  }
  $('photoAlign').onclick=()=>{
   align=!align
+  modelReady=false
+  if(!align)index=0
   display()
   notify('')
  }
@@ -309,6 +255,8 @@ export function createPhotoSimulator(){
  $('forgetPhotos').onclick=()=>{
   request++
   photos.fill(null)
+  modelReady=false
+  viewer.dispose()
   levels.fill(0)
   index=0
   align=false
@@ -317,29 +265,40 @@ export function createPhotoSimulator(){
   notify('已清空照片')
  }
  $('photoExport').onclick=()=>{
-  const w=before.width,h=before.height
+  const w=after.width,h=after.height
   const out=document.createElement('canvas')
-  out.width=w*2
+  out.width=w
   out.height=h+80
   const ctx=out.getContext('2d')
   ctx.fillStyle='#142231'
   ctx.fillRect(0,0,out.width,out.height)
-  ctx.drawImage(before,0,48)
-  ctx.drawImage(after,w,48)
+  ctx.drawImage(after,0,48)
   ctx.font='20px Microsoft YaHei,sans-serif'
   ctx.fillStyle='#fff'
-  ctx.fillText(views[index]+' · 术前',12,31)
-  ctx.fillText('术后示意',w+12,31)
+  ctx.fillText('术前',12,31)
+  ctx.fillText('术后示意',w/2+12,31)
   ctx.font='16px Microsoft YaHei,sans-serif'
-  ctx.fillText('照片轮廓形变示意 · 不代表实际手术结果',12,h+71)
+  ctx.fillText('三视图拟合模型 · 不代表实际手术结果',12,h+71)
   const a=document.createElement('a')
-  a.download='轮廓对比-'+views[index]+'.png'
+  a.download='三维轮廓对比.png'
   a.href=out.toDataURL('image/png')
   a.click()
  }
+ $('photoSurface').onclick=()=>{
+  plain=!plain
+  $('photoSurface').textContent=plain?'恢复照片贴图':'查看素色模型'
+  $('photoSurface').classList.toggle('on',plain)
+  viewer.plain(plain)
+ }
+ $('photoMesh').onclick=()=>{
+  wire=!wire
+  $('photoMesh').textContent=wire?'隐藏三维网格':'显示三维网格'
+  $('photoMesh').classList.toggle('on',wire)
+  viewer.wire(wire)
+ }
  $('photoExit').onclick=()=>dialog.close()
  return {open(){
-  if(!warp)warp=createWarp()
+  if(!viewer)viewer=makeViewer(after)
   dialog.showModal()
   display()
  }}

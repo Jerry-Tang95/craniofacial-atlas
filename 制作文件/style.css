@@ -161,6 +161,14 @@ details .movement{margin-bottom:10px}
 #photoTabs button.on{background:#234043;color:var(--mint)}
 #photoPair{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;gap:12px;width:100%;overflow:hidden}
 #photoPair[hidden]{display:none}
+#photoPair [hidden]{display:none}
+#calibration{max-width:100%}
+#modelPair{height:100%;width:100%;display:flex;flex-direction:column}
+#modelNames{display:flex;justify-content:space-around;font-size:14px}
+#modelNames b:last-child{color:var(--mint)}
+#photos #alteredPhoto{flex:1;min-height:0;width:100%;height:0;cursor:grab;touch-action:none}
+#photos #alteredPhoto:active{cursor:grabbing}
+#photoSurface.on,#photoMesh.on{border-color:var(--mint);color:var(--mint)}
 .photoCard{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:calc(50% - 6px)}
 .photoCard b{font-size:13px;color:#dbe4ef}
 .photoCard+.photoCard b{color:var(--mint)}

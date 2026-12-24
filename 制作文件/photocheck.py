@@ -23,7 +23,7 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
  def upload(selector,name):
   with p.expect_file_chooser() as fc:p.click(selector)
   fc.value.set_files(str(Path(tmp)/name))
-  p.wait_for_selector('#originalPhoto',state='visible')
+  p.wait_for_selector('#photoList canvas',state='visible',timeout=5000)
   p.wait_for_timeout(350)
  def pixels():
   return p.locator('#alteredPhoto').evaluate("el=>el.toDataURL()")
@@ -35,7 +35,6 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
  p.fill('[data-level="0"]','85')
  p.fill('[data-level="1"]','90')
  assert orig!=pixels()
- p.click('#photoAlign')
  p.screenshot(path='photoFront.png')
  p.click('[data-photo-view="1"]')
  sideOriginal=pixels()
@@ -45,6 +44,7 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
  p.screenshot(path='photoSide.png')
  assert p.input_value('[data-level="0"]')=='85'
  p.click('#photoAlign')
+ p.click('[data-photo-view="1"]')
  p.click('#flipProfile')
  p.click('#flipProfile')
  point=p.locator('.photoPoint').first.bounding_box()
@@ -52,11 +52,12 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
  p.mouse.down()
  p.mouse.move(point['x']+40,point['y']+28,steps=4)
  p.mouse.up()
+ p.click('#resetMarkers')
  p.click('#photoAlign')
  p.click('[data-photo-view="2"]')
  p.screenshot(path='photoRight.png')
  with p.expect_download() as d:p.click('#photoExport')
- assert Image.open(d.value.path()).size==(656,580)
+ assert Image.open(d.value.path()).width>600
  p.click('[data-photo-view="0"]')
  p.click('#photoReset')
  assert orig==pixels()
@@ -64,7 +65,6 @@ with TemporaryDirectory() as tmp,sync_playwright() as pw:
  assert p.locator('#photoList canvas').count()==0
  for i in range(3):upload('[data-slot="'+str(i)+'"]',f'{i}.png')
  p.click('[data-photo-view="0"]')
- p.click('#photoAlign')
  p.set_viewport_size({'width':390,'height':844})
  p.wait_for_timeout(350)
  p.screenshot(path='photoMobile.png')
