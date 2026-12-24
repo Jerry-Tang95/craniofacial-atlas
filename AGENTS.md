@@ -63,6 +63,12 @@ Get-FileHash -LiteralPath '颌面图谱.html','../颌面图谱.html'
 
 根目录 HTML 是交付文件，纳入版本管理。制作目录中的构建副本和临时截图由 `.gitignore` 排除。只修改文档时无需重新构建。
 
+## GitHub Pages 发布
+
+公开仓库为 [craniofacial-atlas](https://github.com/Jerry-Tang95/craniofacial-atlas)，网站入口为 [颌面图谱](https://jerry-tang95.github.io/craniofacial-atlas/)。
+
+获得推送授权后，将验证过的根目录 HTML 与相关源码一并提交。推送至 `main` 时，若交付页或 `.github/workflows/pages.yml` 有修改，GitHub Actions 会将交付页作为 `index.html` 发布。仅发布网页，源码和截图留在仓库中。发布后用 `gh run list --workflow pages.yml` 检查部署结果，并打开公开网址验证模型和交互。
+
 ## 功能约定
 
 - 解剖探索支持旋转、缩放、平移、分层、拆解、单独查看、神经透视和结构标注。检查复位及切换模式后是否有残留状态。
