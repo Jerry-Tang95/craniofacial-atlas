@@ -6,7 +6,8 @@ const scenarios=[
  ['地包天 · 反咬合','下前牙位于上前牙前方。下颌前突或上颌发育不足都可能出现这种关系。',[0,0,-30,100],1],
  ['上牙前突 · 覆盖增大','上前牙在水平方向上明显领先下前牙。上颌前突或下颌后缩均可影响覆盖。',[0,0,100,-38],1],
  ['深覆合','上前牙在垂直方向上过多覆盖下前牙。切换牙列视图，观察两排牙齿的重叠。',[0,0,12,0,100],0],
- ['自定义组合','混合调整颧弓、下颌角和上下颌的突出程度。',[65,60,60,45],0]
+ ['自定义组合','混合调整颧弓、下颌角和上下颌的突出程度。',[65,60,60,45],0],
+ ['颏部形态','侧面观察下巴前后位置，正面观察长度。下巴变化时，牙列保持原位。',[0,0,0,0,0,-85,0],1]
 ]
 const $=id=>document.getElementById(id)
 const reference=50
@@ -30,7 +31,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  }
  const colors={2812:0x39271f,2813:0x302925,2814:0xb65c58,1289:0xf6eee7,1297:0x4c3020,1340:0xf6eee7,1348:0x4c3020,1317:0xf9f5ee,1368:0xf9f5ee}
  const nodes=[]
- const parameters=['颧骨外扩','下颌角外扩','上颌前后','下颌前后','前牙垂直重叠']
+ const parameters=['颧骨外扩','下颌角外扩','上颌前后','下颌前后','前牙垂直重叠','下巴前后','下巴长度']
  for(const id of Object.keys(byId)){
   if(!/^\d+$/.test(id))continue
   const ref=byId[id],skin=skinIds.includes(id)
@@ -118,6 +119,21 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   })
   const lipMeshes=nodes.find(n=>n.id==='2814').items
   const lips=lipMeshes.map(mesh=>mesh.geometry.boundingBox.max.z)
+  if(preset===7){
+   const positions=skin.items.map(mesh=>{
+    const p=mesh.geometry.attributes.position
+    let tip=-Infinity,height=Infinity
+    for(let i=0;i<p.count;i++){
+     if(Math.abs(p.getX(i))>12||p.getY(i)>17||p.getZ(i)<54)continue
+     tip=Math.max(tip,p.getZ(i))
+     height=Math.min(height,p.getY(i))
+    }
+    return [tip,height]
+   })
+   const delta=positions[1][0]-positions[0][0],vertical=positions[0][1]-positions[1][1]
+   output.innerHTML='<span>参考模型 · 术前 → 术后示意</span><div>下巴'+(delta>=0?'前移':'后移')+'<b>'+Math.abs(delta).toFixed(1)+' mm</b></div><div>下巴'+(vertical>=0?'延长':'缩短')+'<b>'+Math.abs(vertical).toFixed(1)+' mm</b></div>'
+   return
+  }
   if(preset===2){
    output.innerHTML='<span>参考模型 · 术前 → 术后示意</span><div>唇部前缘后移<b>'+Math.max(0,lips[0]-lips[1]).toFixed(1)+' mm</b></div>'
    return
@@ -130,17 +146,23 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   output.innerHTML='<span>参考模型 · 术前 → 术后示意</span>'+(preset===0?row('面中部宽度',widths(66,82)):preset===1?row('下脸宽度',widths(17,28)):preset===6?row('面中部宽度',widths(66,82))+row('下脸宽度',widths(17,28))+'<div>唇部前缘变化<b>'+Math.abs(lips[0]-lips[1]).toFixed(1)+' mm</b></div>':row('前牙重叠',heads.map((h,i)=>nodes.find(n=>n.id==='1258').items[i].geometry.boundingBox.max.y-nodes.find(n=>n.id==='1265').items[i].geometry.boundingBox.min.y)))
  }
  function update(){
+  const shape=values.join(',')
   for(const {id,items,ref,skin,weights} of nodes){
    for(let side=0;side<2;side++){
     const mesh=items[side]
     const key=ref.userData.key
     const isDental=key==='teeth'||key==='gum'
     mesh.visible=display===0?skin:display===1?!skin:isDental
+    if(preset===7&&display===1)mesh.visible=key==='lower'||isDental
     if(!mesh.visible&&!['2810','2814','1258','1265'].includes(id))continue
+    if(!side&&mesh.userData.shape===shape)continue
+    mesh.userData.shape=shape
     const g=mesh.geometry,buf=g.attributes.position,base=ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,b=values[1]*.14,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
+    const chinForward=(values[5]||0)*.085*ratio
+    const chinLength=(values[6]||0)*.065*ratio
     for(let i=0;i<buf.count;i++){
      const x=base.getX(i),y=base.getY(i),z=base.getZ(i)
      let dx=0,dy=0,dz=0
@@ -177,6 +199,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
        dz=a*.3*ramp(Math.abs(x),30,57)*gauss(y-78,24)*ramp(z,14,38)*ratio
       }
      }
+     if((chinForward||chinLength)&&(id==='2810'||id==='3289')){
+      const factor=id==='2810'?ramp(z,42,76)*ramp(25-y,0,20)*gauss(x,34):ramp(z,45,67)*ramp(8-y,0,6)*gauss(x,23)
+      dz+=chinForward*factor
+      dy-=chinLength*factor
+     }
      buf.setXYZ(i,x+dx,y+dy,z+dz)
     }
     buf.needsUpdate=true
@@ -205,6 +232,12 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   $('adjust').innerHTML='<div class="tag">外观模拟</div><h1>'+scenarios[preset][0]+'</h1><p>'+scenarios[preset][1]+'</p><div class="movement"><div>调整进度<span id="amountText">'+amount+'%</span></div><input type="range" id="amount" min="0" max="100" value="'+amount+'" style="--p:'+amount+'%"><div class="ends"><span>术前</span><span>完全调整</span></div></div><div class="row"><button id="brush" '+(display?'disabled':'')+'>'+icon('focus')+'局部擦除</button><button id="undo">'+icon('refresh-ccw')+'撤销擦除</button></div><div class="simnote">在右侧脸部涂抹，局部减弱突出。百分比表示模型形变进度。</div><details '+(preset===6?'open':'')+'><summary>自定义术前形态</summary>'+parameters.map((t,i)=>'<div class="movement"><div>'+t+'<span id="value'+i+'">'+values[i]+'</span></div><input type="range" data-param="'+i+'" min="'+(i===2||i===3?-100:0)+'" max="100" value="'+values[i]+'"></div>').join('')+'</details><button class="footbtn" id="replay">'+icon('play')+'播放术前术后变化</button><button class="footbtn" id="clearSim">'+icon('refresh-ccw')+'恢复当前场景</button>'
   $('scenes').insertAdjacentHTML('afterbegin','<button id="openPhotos">'+icon('scan-face')+'导入三视图'+icon('chevron-right')+'</button>')
   const slider=$('amount')
+  if(preset===7){
+   $('adjust').querySelector('details').hidden=true
+   const choices=[['forward','前移'],['back','后移'],['short','缩短'],['long','延长']]
+   const buttons=choices.map(([key,name])=>'<button data-chin-sim="'+key+'" class="'+(key===chinDirection?'on':'')+'">'+name+'</button>').join('')
+   $('adjust').querySelector('.movement').insertAdjacentHTML('beforebegin','<div class="tabs" id="chinOptions">'+buttons+'</div>')
+  }
   slider.nextElementSibling.innerHTML='<span>术前</span><button id="reference" title="回到参考轮廓">50% 参考</button><span>进一步调整</span>'
   $('amountText').classList.toggle('extra',amount>reference)
   $('adjust').querySelector('.simnote').outerHTML='<div id="brushTip" class="simnote"></div><div id="brushOptions" hidden><div class="movement"><div>笔刷大小<span id="radiusText">'+radius+'</span></div><input id="radius" type="range" min="16" max="48" value="'+radius+'"></div><div class="movement"><div>擦除力度<span id="strengthText">'+intensity+'</span></div><input id="strength" type="range" min="1" max="9" value="'+intensity+'"></div></div><div id="brushResult"><span>局部最大内收 <b id="brushDepth">0.0 mm</b></span><button id="clearBrush">清除</button></div>'
@@ -214,7 +247,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   $('adjust').querySelector('.movement').insertAdjacentHTML('afterend','<div id="measure"></div>')
   measure()
   if(preset!==6){
-   const mode=preset===0?3:preset===1?1:2
+   const mode=preset===7?5:preset===0?3:preset===1?1:2
    $('adjust').insertAdjacentHTML('beforeend','<button data-mode="'+mode+'" class="footbtn">查看相关手术演示 →</button>')
   }
  }
@@ -227,10 +260,15 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   $('amountText').textContent=v+'%'
   update()
  }
+ let chinDirection='forward'
  function select(i){
   preset=i
   values=[...scenarios[i][2]]
-  if(values.length===4)values.push(0)
+  while(values.length<7)values.push(0)
+  if(i===7){
+   values[5]=chinDirection==='forward'?-85:chinDirection==='back'?85:0
+   values[6]=chinDirection==='long'?-85:chinDirection==='short'?85:0
+  }
   amount=reference
   mask.fill(0)
   lipMask.fill(0)
@@ -240,7 +278,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   display=i===5?2:0
   panel()
   update()
-  orient(scenarios[i][3])
+  orient(i===7&&['short','long'].includes(chinDirection)?0:scenarios[i][3])
   if(mobile())closePanels()
  }
  $('scenes').onclick=e=>{
@@ -252,7 +290,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    display=+d.display
    panel()
    update()
-   orient(display===2?0:-1)
+   orient(display===2?0:preset===7?(['short','long'].includes(chinDirection)?0:1):-1)
    if(mobile())closePanels()
   }
  }
@@ -275,6 +313,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  }
  $('adjust').onclick=e=>{
   const id=e.target.closest('button')?.id
+  const direction=e.target.closest('button')?.dataset.chinSim
+  if(direction){chinDirection=direction;select(7)}
   if(id==='reference'){
    playing=0
    change(reference)
@@ -365,10 +405,13 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const span=vert?camera.top-camera.bottom:camera.right-camera.left
   const scale=display===2?2.45:vert?1.04:1
   const offset=new T.Vector3(vert?0:1,vert?-1:0,0).applyQuaternion(camera.quaternion).multiplyScalar(span*.245/camera.zoom)
-  const center=new T.Vector3(0,display===2?33:100,display===2?48:0)
+  const focusChin=preset===7&&display===1
+  const center=new T.Vector3(0,display===2?33:focusChin?24:100,display===2?48:focusChin?40:0)
   heads.forEach((head,i)=>{
-   head.scale.setScalar(scale)
-   head.position.copy(center).multiplyScalar(1-scale).addScaledVector(offset,i?1:-1)
+   const zoom=focusChin?1.58:scale
+   head.scale.setScalar(zoom)
+   head.position.copy(center).multiplyScalar(1-zoom).addScaledVector(offset,i?1:-1)
+   if(focusChin)head.position.add(new T.Vector3(0,76,-40))
   })
   if(display===2)heads.forEach(h=>h.position.add(new T.Vector3(0,67,-48)))
   if(vert)heads.forEach(h=>h.position.y+=28)
@@ -378,5 +421,5 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   label.style.width=w+'px'
   renderer.render(scene,camera)
  }
- return {root,show(){paint(false);panel();update()},render,stop(){paint(false);playing=0}}
+ return {root,show(){paint(false);panel();update()},render,stop(){paint(false);playing=0},chin(direction){chinDirection=direction;select(7)}}
 }

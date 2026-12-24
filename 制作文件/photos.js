@@ -1,15 +1,15 @@
 import * as T from 'three'
 const $=id=>document.getElementById(id)
 const views=['正面','左侧','右侧']
-const regions=['颧骨','下颌角','嘴唇']
-const controls=['颧骨内收','下颌角内收','上唇后移','下唇后移']
+const regions=['颧骨','下颌角','嘴唇','下巴']
+const controls=['颧骨内收','下颌角内收','上唇后移','下唇后移','下巴前移','下巴延长']
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v))
 
 // Work in image coordinates, so a calibration is independent of the screen size.
 function defaults(index,dir){
- if(!index)return [[.76,.53],[.73,.70],[.5,.64]]
+ if(!index)return [[.79,.51],[.78,.645],[.51,.65],[.51,.765]]
  const x=dir>0?1:0
- return [[x-dir*.30,.53],[x-dir*.48,.7],[x-dir*.18,.64]]
+ return [[x-dir*.36,.50],[x-dir*.56,.675],[x-dir*.15,.645],[x-dir*.18,.745]]
 }
 function makePhoto(image,index){
  const dir=index===1?-1:1
@@ -45,7 +45,7 @@ function createWarp(){
  camera.position.z=1
  const uniforms={
   photo:{value:null},direction:{value:0},power:{value:new T.Vector4()},
-  points:{value:regions.map(()=>new T.Vector2())}
+  points:{value:regions.map(()=>new T.Vector2())},chinPower:{value:new T.Vector2()}
  }
  const material=new T.ShaderMaterial({uniforms,vertexShader:`
  varying vec2 coord;
@@ -55,7 +55,8 @@ function createWarp(){
  uniform sampler2D photo;
  uniform float direction;
  uniform vec4 power;
- uniform vec2 points[3];
+ uniform vec2 points[4];
+ uniform vec2 chinPower;
  float influence(vec2 p,vec2 center,vec2 radius){
   vec2 delta=(p-center)/radius;
   return exp(-dot(delta,delta)*1.65);
@@ -64,30 +65,49 @@ function createWarp(){
   vec2 p=coord;
   vec2 src=p;
   bool front=direction==0.;
-  for(int i=0;i<2;i++){
-   vec2 center=points[i];
-   vec2 radii=vec2(i==0?.14:.17,i==0?.075:.115);
-   if(front){
-    float mid=points[2].x;
-    vec2 other=vec2(2.*mid-center.x,center.y);
-    float a=influence(p,center,radii);
-    float b=influence(p,other,radii);
-    src.x+=sign(center.x-mid)*(a-b)*power[i]*.042;
-   }else{
-    float v=influence(p,center,radii);
-    src.x+=direction*v*power[i]*(i==0?.017:.035);
-    if(i==1)src.y+=v*power[i]*.015;
-   }
-  }
+  vec2 cheek=points[0];
+  vec2 jaw=points[1];
   vec2 lip=points[2];
+  if(front){
+   float side=sign(p.x-lip.x);
+   float lateral=abs(p.x-lip.x);
+   float cheekWidth=abs(cheek.x-lip.x);
+   float jawWidth=abs(jaw.x-lip.x);
+   float cheekMask=influence(vec2(lateral,p.y),vec2(cheekWidth,cheek.y),vec2(.14,.068));
+   cheekMask*=smoothstep(cheek.y-.09,cheek.y-.04,p.y);
+   float jawMask=influence(vec2(lateral,p.y),vec2(jawWidth,jaw.y),vec2(.15,.093));
+   jawMask*=smoothstep(.11,.21,lateral);
+   jawMask*=smoothstep(jaw.y-.11,jaw.y-.052,p.y);
+   jawMask*=1.-smoothstep(jaw.y+.06,jaw.y+.13,p.y);
+   src.x+=side*(.033*cheekMask*power.x+.046*jawMask*power.y);
+   src.y+=.009*jawMask*power.y;
+  }else{
+   float cheekMask=influence(p,cheek,vec2(.16,.075))*smoothstep(cheek.y-.058,cheek.y-.018,p.y);
+   float jawMask=influence(p,jaw,vec2(.175,.105));
+   jawMask*=smoothstep(jaw.y-.12,jaw.y-.065,p.y);
+   jawMask*=1.-smoothstep(jaw.y+.045,jaw.y+.135,p.y);
+   src.x-=direction*(.016*cheekMask*power.x+.036*jawMask*power.y);
+   src.y+=.03*jawMask*power.y;
+  }
   float upper=influence(p,lip-vec2(0.,.018),vec2(.095,.046));
   float lower=influence(p,lip+vec2(0.,.022),vec2(.1,.055));
   if(front){
    src.y+=.009*(lower*power.w-upper*power.z);
    src.x+=(p.x-lip.x)*.18*(upper*power.z+lower*power.w);
   }else{
-   src.x+=direction*.034*(upper*power.z+lower*power.w);
-   src.x+=direction*.014*influence(p,lip+vec2(0.,.11),vec2(.13,.085))*power.w;
+   src.x+=direction*.024*(upper*power.z+lower*power.w);
+   src.x+=direction*.010*influence(p,lip+vec2(0.,.11),vec2(.13,.085))*power.w;
+  }
+  vec2 chin=points[3];
+  float chinMask=influence(p,chin,vec2(.15,.085));
+  chinMask*=smoothstep(chin.y-.09,chin.y-.047,p.y);
+  chinMask*=1.-smoothstep(chin.y+.047,chin.y+.13,p.y);
+  if(front){
+   src.x-=(p.x-chin.x)*.07*chinMask*chinPower.x;
+   src.y-=chinMask*(.031*chinPower.y+.007*chinPower.x);
+  }else{
+   src.x-=direction*.038*chinMask*chinPower.x;
+   src.y-=.031*chinMask*chinPower.y;
   }
   vec2 edge=min(p,1.-p);
   src=mix(p,src,smoothstep(0.,.025,min(edge.x,edge.y)));
@@ -115,6 +135,7 @@ function createWarp(){
   }
   uniforms.direction.value=index?item.dir:0
   uniforms.power.value.fromArray(levels.map(v=>v/100))
+  uniforms.chinPower.value.set(levels[4]/100,levels[5]/100)
   item.points.forEach((pt,i)=>uniforms.points.value[i].fromArray(pt))
   renderer.render(scene,camera)
  }}
@@ -125,7 +146,7 @@ export function createPhotoSimulator(){
  const before=$('originalPhoto')
  const after=$('alteredPhoto')
  let photos=[null,null,null],index=0,slot=0,align=false,peek=false,warp,request=0
- const levels=[0,0,0,0]
+ const levels=controls.map(()=>0)
  const notify=text=>$('photoNotice').textContent=text
  $('photoRanges').innerHTML=controls.map((name,i)=>'<label><span>'+name+'</span><output>0</output><input type="range" aria-label="'+name+'" data-level="'+i+'" min="-100" max="100" value="0"></label>').join('')
  function refreshControls(){
@@ -138,7 +159,7 @@ export function createPhotoSimulator(){
  function render(){
   const item=photos[index]
   if(!item)return
-  warp.draw(item,index,peek?[0,0,0,0]:levels)
+  warp.draw(item,index,peek?controls.map(()=>0):levels)
  }
  function resize(){
   if(!dialog.open||!photos[index])return

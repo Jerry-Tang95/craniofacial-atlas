@@ -41,4 +41,33 @@ def targets(data):
   id='3287' if s==1 else '3392'
   for y in [75]:
    shoot('cheek'+str(s)+'_'+str(y),['fixed'+id],[[s*x,y,100] for x in [36,40,47,51]],[0,0,-1])
+ for name,dy,dz in [('forward',.704,3.2),('back',-.616,-2.8),('short',1.35,0),('long',-1.5,0)]:
+  segment=mesh(data,'chinshort' if name=='short' else 'chinsegment')
+  segment.apply_translation([0,dy,dz])
+  base=mesh(data,'chinbase')
+  for s in [-1,1]:
+   x=5*s
+   # Each pair of screw heads follows the actual surface of the two segments.
+   nameplate='chin_'+name+'_'+str(s)
+   m=ts.util.concatenate([base,segment])
+   positions=np.array([[x,11,95],[x,2.65+dy,95]])
+   p,idx,tri=m.ray.intersects_location(positions,np.tile([0,0,-1],(2,1)))
+   hits=[]
+   for i in range(2):
+    ids=np.where(idx==i)[0]
+    j=ids[np.argmax(p[ids,2])]
+    assert tri[j]<len(base.faces) if i==0 else tri[j]>=len(base.faces)
+    hits.append([p[j].round(3).tolist(),m.face_normals[tri[j]].round(4).tolist()])
+   course=np.linspace(hits[0][0],hits[1][0],11)
+   if name=='long':m=ts.util.concatenate([m,mesh(data,'chingraft')])
+   for i,pt in enumerate(course):
+    p,idx,tri=m.ray.intersects_location([[x,pt[1],95]],[[0,0,-1]])
+    if len(p):pt[2]=max(pt[2],p[:,2].max())
+   # Bridge the step in the bone surface with a continuous outer contour.
+   for i in range(1,10):
+    course[i,2]=max(course[i,2],course[i-1,2]-.35)
+   for i in range(9,0,-1):
+    course[i,2]=max(course[i,2],course[i+1,2]-.35)
+   result[nameplate]={'hits':hits,'course':course.round(3).tolist()}
+   print(nameplate,[p[0] for p in hits])
  open('anchors.json','w').write(json.dumps(result))

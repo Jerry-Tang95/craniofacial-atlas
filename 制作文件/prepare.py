@@ -53,6 +53,20 @@ for s,cheek,temple in [(1,'3287','3281'),(-1,'3392','3386')]:
   store(k+'d',out(segment),planes)
   print(k,out(segment).bounds)
 jaw=make(meshes['3289'])
+# Educational chin segment. The sagittal motions follow the cut surface.
+chin_plane=([0,1,-.22],6.0-.22*70)
+chin_base,chin=cut(jaw,*chin_plane)
+store('chinbase',out(chin_base),[chin_plane])
+store('chinsegment',out(chin),[chin_plane])
+# Illustrative interposition volume, separate from the mobile segment.
+graft_plane=(chin_plane[0],chin_plane[1]-1.5)
+graft,_=cut(chin,*graft_plane)
+store('chingraft',out(graft),[chin_plane,graft_plane])
+short_plane=(chin_plane[0],chin_plane[1]-1.35)
+strip,short=cut(chin,*short_plane)
+store('chinshort',out(short),[short_plane])
+store('chinstrip',out(strip),[chin_plane,short_plane])
+print('Chin',out(chin).bounds,chin.volume())
 normal=[0,1,.54]
 for level in range(1,9):
  d=30+level

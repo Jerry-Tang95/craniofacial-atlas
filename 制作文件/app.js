@@ -84,9 +84,10 @@ const mat={skull:boneMaterial(0xe3cfb6),upper:boneMaterial(0xe4cbae),lower:boneM
 mat.nerve.emissive.set(0xc87505)
 mat.nerve.emissiveIntensity=.52
 const highlight=boneMaterial(0xe48a52), cap=boneMaterial(0xc99971)
+const graftMaterial=boneMaterial(0xe5b478)
 const edgeMat=new T.LineBasicMaterial({color:0xffb56a,depthTest:false,transparent:true,opacity:.95})
 function add(mesh,key,id,group){
- mesh.userData={key,id,group}
+ mesh.userData={key,id,group,end:vec()}
  parts.push(mesh)
  scene.add(mesh)
  byId[id]=mesh
@@ -109,7 +110,7 @@ for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(mo
   const ao=unpack(shade,Uint8Array)
   const colors=new Float32Array(ao.length*3)
   for(let i=0;i<ao.length;i++){
-   const value=.24+.76*ao[i]/255
+   const value=.17+.83*ao[i]/255
    colors.set([value,value*.94+.06,value*.96+.04],i*3)
   }
   g.setAttribute('color',new T.BufferAttribute(colors,3))
@@ -156,6 +157,16 @@ for(const s of [-1,1]){
  }
 }
 const plates=buildPlates(scene,anchors)
+const referenceMaterial=new T.MeshBasicMaterial({
+ color:0x64e8d4,wireframe:true,transparent:true,opacity:.28,depthTest:true,depthWrite:false
+})
+const references=new T.Group()
+scene.add(references)
+const referenceEdges=new Map()
+const contourMaterial=new T.LineBasicMaterial({
+ color:0x64e8d4,transparent:true,opacity:.52,depthTest:false,depthWrite:false
+})
+let showReference=false
 let mode=0,proc=0,step=0,selected='lower',individual='',isolated='',xray=false,labels=true,spread=0,back=false,playing=false,playTime=0
 let visible=new Set(layers.slice(0,6).map(l=>l[2]))
 const shown=key=>visible.has(key)&&(!isolated||key===isolated||key==='nerve')
@@ -164,6 +175,18 @@ const closePanels=()=>all('.panel').forEach(p=>p.classList.remove('open'))
 const activeUpper=()=>proc===1||proc===3
 const activeLower=()=>proc===2||proc===3
 let movement=1,cutLevel=6
+const chinMoves={
+ forward:['前移',.704,3.2,'骨段沿截骨面滑动，接触区仍有重叠。前缘出现台阶，牙列保持原位。'],
+ back:['后移',-.616,-2.8,'骨段向后滑动，部分截骨面仍相接。可从下方观察骨段边缘。'],
+ short:['缩短',1.35,0,'浅色薄片示意去除的骨段。随后颏部上移，截骨面重新接触。'],
+ long:['延长',-1.5,0,'颏部向下移动，截骨面之间出现间隙。是否植骨取决于术式、骨接触和稳定性。']
+}
+let chinMove='forward'
+let graft=false
+function chinOffset(){
+ const [,y,z]=chinMoves[chinMove]
+ return vec(0,y,z).multiplyScalar(movement)
+}
 let showHardware=true
 let tween=null,dirty=true,animating=false,previous=0
 function dimensions(){
@@ -197,9 +220,18 @@ function orient(view=-1,focus=selected){
    target=vec(0,105,0);zoom=1.03
    if(view<0)dir.set(.6,.04,1).normalize()
   }
+  if(proc===5){
+   target=vec(0,18,55)
+   zoom=2.25
+   if(view<0)dir.set(step===1?.25:.63,.03,1).normalize()
+   if(view===1||view===2)target.z=40
+  }
  }else if(isolated){
   target=jaw?vec(0,40,30):focus==='upper'?vec(0,76,42):['teeth','gum'].includes(focus)?vec(0,34,50):target
   zoom=jaw?1.85:['teeth','gum','upper'].includes(focus)?2:1.1
+ }else if(focus==='chin'){
+  target=vec(0,12,65)
+  zoom=2.7
  }else if(focus==='angle'||focus==='joint'||focus==='mental'){
   target=focus==='angle'?vec(36,26,15):focus==='joint'?vec(45,77,2):vec(23,14,57)
   zoom=2.5
@@ -219,14 +251,54 @@ function orient(view=-1,focus=selected){
  all('[data-view]').forEach(el=>el.classList.toggle('on',Number(el.dataset.view)===view))
  dirty=true
 }
+function updateReference(){
+ references.clear()
+ if(!showReference||!mode||mode===4||step<3)return
+ const ids=[]
+ referenceMaterial.depthTest=proc===0||proc===4
+ referenceMaterial.opacity=proc===0||proc===4?.28:proc===5?.22:.035
+ if(proc===0)ids.push('angle_'+cutLevel+'_-1','angle_'+cutLevel+'_1')
+ if(activeUpper())ids.push(...upperIds.map(id=>id+'b'))
+ if(activeLower())ids.push('body')
+ if(proc===4)ids.push(...cheekIds.map(id=>id+'d'))
+ if(proc===5)ids.push('chinsegment')
+ for(const id of ids){
+  const source=byId[id]
+  if(!shown(source.userData.key))continue
+  const original=new T.Mesh(source.geometry,referenceMaterial)
+  original.renderOrder=8
+  references.add(original)
+  if(activeUpper()||activeLower()){
+   if(!referenceEdges.has(id))referenceEdges.set(id,new T.EdgesGeometry(source.geometry,36))
+   const lines=new T.LineSegments(referenceEdges.get(id),contourMaterial)
+   lines.renderOrder=9
+   references.add(lines)
+  }
+ }
+}
+function setTransparency(material,key,ghost){
+ if(material.transparent===ghost)return
+ material.transparent=ghost
+ material.opacity=ghost?key==='teeth'?.32:key==='gum'?.1:.16:1
+ material.depthWrite=!ghost
+ material.side=ghost?T.FrontSide:T.DoubleSide
+ material.needsUpdate=true
+}
 function model(){
+ updateReference()
  if(mode===4)return
  const cut=mode&&step>=2
  for(const p of parts){
   const {id,key,group,kind,separate}=p.userData
   let show=shown(key)
   const upperCut=!!(cut&&activeUpper()),lowerCut=!!(cut&&activeLower()),angleCut=!!(cut&&proc===0)
-  if(id==='3289')show&&=!(lowerCut||angleCut)
+  const chinCut=!!(cut&&proc===5)
+  if(id==='3289')show&&=!(lowerCut||angleCut||chinCut)
+  if(id.startsWith('chin')){
+   const short=chinMove==='short'
+   show&&=chinCut&&(id==='chinbase'||(short?id==='chinshort'||id==='chinstrip'&&step<4:id==='chinsegment'))
+   if(id==='chingraft')show=!!(chinCut&&step===4&&chinMove==='long'&&graft&&shown('lower'))
+  }
   if(id.startsWith('post'))show&&=lowerCut&&step===4&&id==='post'+(back?-1:1)
   if(id.startsWith('fixed'))show&&=step===4&&((upperCut&&key==='upper')||(proc===4&&key!=='upper'))
   if(id.startsWith('angle'))show&&=angleCut&&+id.split('_')[1]===cutLevel&&(id.split('_').length===2||step<4)
@@ -236,10 +308,11 @@ function model(){
   if(cheekIds.includes(id))show&&=!(cut&&proc===4)
   if(/[cd]$/.test(id)&&id!=='body')show&&=!!(cut&&proc===4&&step!==4)
   if(key==='nerve'&&mode&&step===1)show&&=proc===3||([1,4].includes(proc)?kind==='infra':kind!=='infra')
+  if(key==='nerve'&&mode&&proc===5)show&&=kind==='mental'||kind==='nerve'
   p.visible=show
   const cutPiece= id.startsWith('angle')&&id.split('_').length===3||id.startsWith('ramus')||id.endsWith('b')||id.endsWith('d')
   const isSelected=individual===id
-  const surface=isSelected||cutPiece&&step===2?highlight:mat[key]
+  const surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
   if(!surface){p.userData.end=vec();continue}
   if(p.geometry.attributes.color&&surface!==highlight){
    if(!p.userData.shaded){
@@ -248,12 +321,11 @@ function model(){
     p.userData.shaded.vertexColors=true
    }
    const shaded=p.userData.shaded
-   shaded.transparent=xray
-   shaded.opacity=xray?(key==='teeth'?.32:key==='gum'?.1:.16):1
-   shaded.depthWrite=!xray
-   shaded.side=xray?T.FrontSide:T.DoubleSide
+   setTransparency(shaded,key,xray)
    p.material=shaded
   }else p.material=p.children.length?[surface,cap]:surface
+  if(id==='chinstrip')p.material=[cap,cap]
+  if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
   if(p.children.length)p.children[0].visible=step===2
   const pos=separate.clone().multiplyScalar(spread)
   if(mode&&step>=3){
@@ -264,17 +336,19 @@ function model(){
     if(!back&&proc===2&&key!=='lower')pos.y-=movement*1.15
    }
    if(proc===4&&id.endsWith('d'))pos.x-=Math.sign(p.geometry.boundingBox.min.x)*3*movement
+   if(proc===5&&(id==='chinsegment'||id==='chinshort'))pos.add(chinOffset())
+   if(proc===5&&id==='chinstrip')pos.add(vec(0,-13,9).multiplyScalar(movement))
   }
   p.userData.end=pos
  }
  for(const [key,material] of Object.entries(mat)){
-  const ghost=xray&&key!=='nerve'
-  material.transparent=ghost
-  material.opacity=ghost?key==='teeth'?.32:key==='gum'?.1:.16:1
-  material.depthWrite=!ghost
-  material.side=ghost?T.FrontSide:T.DoubleSide
+  setTransparency(material,key,xray&&key!=='nerve')
  }
- for(const p of plates)p.visible=!!(mode&&step===4&&showHardware&&(p.userData.cheek?proc===4&&shown('face'):shown(p.userData.up?'upper':'lower')&&(p.userData.up?activeUpper():activeLower()&&p.userData.direction===(back?-1:1))))
+ for(const p of plates){
+  const {up,cheek,chin,direction}=p.userData
+  const active=chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
+  p.visible=!!(mode&&step===4&&showHardware&&active&&shown(cheek?'face':up?'upper':'lower'))
+ }
  animating=true
  dirty=true
 }
@@ -293,7 +367,7 @@ function sync(){
 }
 function layerOf(k){
  if(k==='arch')return 'face'
- return ['joint','angle'].includes(k)?'lower':['mental','infra','lingual'].includes(k)?'nerve':k
+ return ['joint','angle','chin'].includes(k)?'lower':['mental','infra','lingual'].includes(k)?'nerve':k
 }
 function info(){
  if(!mode){
@@ -304,10 +378,30 @@ function info(){
    name=(i<1268?'左':'右')+(byId[individual].userData.group==='up'?'上':'下')+['第一磨牙','第一前磨牙','第二磨牙','第二前磨牙','中切牙','侧切牙','尖牙'][i===1275?2:i===1276?0:i===1277?1:(i-1254)%7]
   }
   const related=layerOf(selected)==='nerve'?[['mental','颏神经'],['infra','眶下神经'],['lingual','舌神经'],['nerve','下牙槽神经']]:[['angle','下颌角'],['joint','髁突'],['nerve','下牙槽神经']]
-  $('info').innerHTML='<div class="tag">结构讲解</div><h1>'+name+'</h1><div class="en">'+en+'</div><p>'+text+'</p><div class="note"><strong>'+icon('lightbulb')+'观察提示</strong><p>'+note+'</p></div><div class="row"><button id="isolate">'+icon('focus')+(isolated?'退出单独查看':'单独查看')+'</button><button id="nerve" class="'+(xray?'on':'')+'">'+icon('activity')+'神经透视</button></div><div class="related"><span>相关结构</span>'+related.filter(([k])=>k!==selected).map(([k,t])=>'<button data-pick="'+k+'">'+icon(k==='angle'||k==='joint'?'box':'activity')+t+icon('chevron-right')+'</button>').join('')+'</div>'
+  if(selected==='lower')related.splice(1,0,['chin','颏部（下巴）'])
+  if(selected==='chin')related.unshift(['mental','颏神经'])
+  $('info').innerHTML='<div class="tag">结构讲解</div><h1>'+name+'</h1><div class="en">'+en+'</div><p>'+text+'</p><div class="note"><strong>'+icon('lightbulb')+'观察提示</strong><p>'+note+'</p></div><div class="row"><button id="isolate">'+icon('focus')+(isolated?'退出单独查看':'单独查看')+'</button><button id="nerve" class="'+(xray?'on':'')+'">'+icon('activity')+'神经透视</button></div><div class="related"><span>相关结构</span>'+related.filter(([k])=>k!==selected).map(([k,t])=>'<button data-pick="'+k+'">'+icon(['angle','joint','chin'].includes(k)?'box':'activity')+t+icon('chevron-right')+'</button>').join('')+'</div>'
+  if(selected==='chin')$('info').insertAdjacentHTML('beforeend','<button class="footbtn" data-mode="5">查看颏成形术 →</button>')
  }else{
   const p=procedures[proc]
   $('info').innerHTML=(mode===2?'<div class="tabs">'+['上颌','下颌','双颌'].map((t,i)=>'<button data-proc="'+(i+1)+'" class="'+(proc===i+1?'on':'')+'">'+t+'</button>').join('')+'</div>':'')+'<div class="tag">手术演示</div><h1>'+p.title+'</h1><div class="en">'+p.en+'</div><p>'+p.intro+'</p><div class="steps">'+p.steps.map(([title],i)=>'<button data-step="'+i+'" title="'+title+'" class="'+(i<=step?'on':'')+'"></button>').join('')+'</div><div class="stepTitle"><span>0'+(step+1)+' / 05</span><h2>'+p.steps[step][0]+'</h2></div><p>'+p.steps[step][1]+'</p>'+(proc===2&&step>=3?'<div class="row" style="margin-bottom:12px"><button data-back="0" class="'+(!back?'on':'')+'">前移</button><button data-back="1" class="'+(back?'on':'')+'">后移</button></div>':'')+'<div class="row"><button id="prev" '+(step===0?'disabled':'')+'>'+icon('chevron-left')+'上一步</button><button class="primary" id="next">'+(step===4?'重新演示':'下一步')+icon(step===4?'refresh-ccw':'chevron-right')+'</button></div><div class="row" style="margin-top:9px"><button id="play">'+icon(playing?'pause':'play')+(playing?'暂停播放':'自动播放')+'</button><button id="risk">'+icon('triangle-alert')+'风险与恢复</button></div><button class="footbtn" id="compare">'+icon('move-3d')+'查看术前与术后示意</button>'
+ }
+ if(mode&&proc===5&&step>=2){
+  const choices=Object.entries(chinMoves).map(([key,[name]])=>'<button data-chin="'+key+'" class="'+(key===chinMove?'on':'')+'">'+name+'</button>').join('')
+  $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend','<div class="tabs" id="chinOptions">'+choices+'</div><div class="simnote">'+chinMoves[chinMove][3]+'</div>')
+  if(step===4){
+   $('info').insertAdjacentHTML('beforeend','<button class="footbtn" id="chinPreview">查看下巴外观模拟 →</button>')
+   if(chinMove==='long'){
+    const options='<div class="row" id="graftOptions"><button data-graft="0" class="'+(!graft?'on':'')+'">仅固定</button><button data-graft="1" class="'+(graft?'on':'')+'">植骨示意</button></div>'
+    const note=graft?'浅金色为示意骨块，展示一种间置植骨方式。':'此处展示固定后的骨间隙。钛板维持位置，骨组织仍需愈合。'
+    $('info').querySelector('#chinOptions').insertAdjacentHTML('afterend',options+'<div class="simnote">'+note+'</div>')
+   }
+   $('info').insertAdjacentHTML('beforeend','<button class="footbtn" id="gapInfo">为什么有间隙？</button>')
+  }
+ }
+ if(mode&&step>=3){
+  const anchor=$('info').querySelector('#chinOptions')||$('info').querySelector('.stepTitle+p')
+  anchor.insertAdjacentHTML('afterend','<button class="footbtn '+(showReference?'on':'')+'" id="chinGhost" aria-pressed="'+showReference+'">'+(showReference?'隐藏':'显示')+'术前骨段轮廓</button>')
  }
  if(mode&&proc!==0&&step===4){
   $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend','<div class="row" style="margin-bottom:12px"><button id="hardware" class="'+(showHardware?'on':'')+'">'+icon('box')+'固定件</button><button id="detail">'+icon('focus')+'局部放大</button></div>')
@@ -345,7 +439,7 @@ function pick(key,id=''){
  visible.add(layer)
  if(isolated)isolated=layer
  if(layer==='nerve'){xray=true;isolated=''}
- if(['angle','joint','mental','infra','lingual','nerve'].includes(key)){
+ if(['angle','joint','chin','mental','infra','lingual','nerve'].includes(key)){
   spread=0
   if(['infra','lingual','nerve'].includes(key)){
    orient(-1,'lower')
@@ -366,15 +460,26 @@ function goStep(index){
  visible=new Set(['face','upper','lower','teeth','gum'])
  if(proc===0)visible.delete('face')
  if(proc===4){visible.add('skull');visible.delete('gum')}
+ if(proc===5){
+  visible.delete('face')
+  if(step>=1)visible.delete('gum')
+ }
  if(step===1)visible.add('nerve')
  xray=step===1
- selected=proc===4?'face':proc===1?'upper':'lower'
+ selected=proc===5?'chin':proc===4?'face':proc===1?'upper':'lower'
  playTime=performance.now()
  sync()
  if(index===0||index===1||index===2)orient()
+ if(proc===5&&index===3)orient(['short','long'].includes(chinMove)?0:1)
 }
-function setMode(n,procedure=n===3?4:n===2?1:0){
+function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
  simulator.stop()
+ showReference=false
+ graft=false
+ references.clear()
+ document.body.classList.toggle('chinMode',n===5)
+ if(n===5)chinMove='forward'
+ showHardware=true
  $('showLayers').lastChild.textContent=n===4?'场景':'分层'
  $('showInfo').lastChild.textContent=n===4?'调整':'讲解'
  $('hint').lastChild.textContent=n===4?'同步旋转 · 滚轮缩放 · 教学形变示意':'拖动旋转 · 滚轮缩放 · 点击查看结构'
@@ -407,12 +512,18 @@ const guide='<h2>使用说明</h2><h3>旋转、放大与平移</h3><p>拖动模�
 $('spread').oninput=e=>{
  const before=spread
  spread=+e.target.value/100
+ const rebuild=mode||isolated
  isolated=''
- if(mode){mode=0;step=0;playing=false;visible=new Set(layers.slice(0,6).map(l=>l[2]));xray=false}
+ if(mode){mode=0;step=0;playing=false;visible=new Set(layers.slice(0,6).map(l=>l[2]));xray=false;document.body.classList.remove('chinMode')}
  if(before===0||spread===0||Math.abs(spread-before)>.1)orient(-1,'lower')
  else if(tween)tween.zoom=1/(1+spread*.63)
  else{camera.zoom=1/(1+spread*.63);camera.updateProjectionMatrix()}
- sync()
+ if(rebuild)sync()
+ else{
+  $('pct').textContent=e.target.value+'%'
+  e.target.style.setProperty('--p',e.target.value+'%')
+  model()
+ }
 }
 document.addEventListener('click',e=>{
  const btn=e.target.closest('button')
@@ -420,6 +531,32 @@ document.addEventListener('click',e=>{
  const d=btn.dataset,id=btn.id
  if(d.mode!==undefined)setMode(+d.mode)
  else if(d.proc!==undefined)setMode(2,+d.proc)
+ else if(d.chin){
+  playing=false
+  graft=false
+  chinMove=d.chin
+  movement=1
+  sync()
+  if(step===3)orient(['short','long'].includes(chinMove)?0:1)
+ }
+ else if(id==='chinPreview'){
+  setMode(4)
+  simulator.chin(chinMove)
+ }
+ else if(id==='chinGhost'){
+  showReference=!showReference
+  btn.classList.toggle('on',showReference)
+  btn.setAttribute('aria-pressed',String(showReference))
+  btn.textContent=(showReference?'隐藏':'显示')+'术前骨段轮廓'
+  updateReference()
+  dirty=true
+ }
+ else if(d.graft!==undefined){
+  graft=d.graft==='1'
+  sync()
+  if(camera.zoom<3.1)$('detail').click()
+ }
+ else if(id==='gapInfo')modal('<h2>颏成形术的骨间隙</h2><p>目前看到的是骨段刚固定时的示意。钛板和螺钉用于稳定骨段。之后骨组织会逐渐愈合、改建，愈合程度因人而异。</p><h3>前移、后移和缩短</h3><p>这个模型中，截骨面仍有部分接触。边缘出现的台阶可以从侧面或下方看到。接触充分、固定稳定时，医生可能选择让骨组织自行愈合。</p><h3>延长与植骨</h3><p>下巴向下移时，两段骨头之间可能形成间隙。医生会结合间隙大小、骨接触、固定稳定性和术式，判断是否需要植骨。有些术式会使用自体骨块，也有无需植骨的做法。</p><p>在「延长」的固定步骤中，可切换「仅固定」与「植骨示意」。图中的骨块只表示一种处理方式。</p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC13607103/" target="_blank">颏成形术与自体组织移植综述 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/31568891/" target="_blank">无需间置植骨的延长术式 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/23296759/" target="_blank">间置骨移植病例研究 ↗</a>')
  else if(d.view!==undefined)orient(+d.view,mode||isolated?selected:'lower')
  else if(d.pick)pick(d.pick)
  else if(d.eye){
@@ -435,31 +572,41 @@ document.addEventListener('click',e=>{
   if(xray)visible.add('nerve')
   else if(id==='nerve')visible.delete('nerve')
   sync()
- }else if(id==='labels'){labels=!labels;sync()}
+ }else if(id==='labels'){
+  labels=!labels
+  btn.classList.toggle('on',labels)
+  dirty=true
+ }
  else if(id==='isolate'){isolated=isolated?'':layerOf(selected);spread=0;orient();sync()}
  else if(id==='hardware'){showHardware=!showHardware;sync()}
  else if(id==='detail'){
   const s=camera.position.x>=orbit.target.x?1:-1
   orient(-1)
-  tween.target.set(...(proc===4?[s*44,75,53]:proc===1?[s*15,72,73]:[s*40,31,30]))
+  tween.target.set(...(proc===5?[0,7,70]:proc===4?[s*44,75,53]:proc===1?[s*15,72,73]:[s*40,31,30]))
   tween.b.setFromUnitVectors(vec(0,0,1),vec(s*(proc===2||proc===3?1:.55),.05,proc===2||proc===3?.18:1).normalize())
-  tween.zoom=3.7
+  tween.zoom=proc===5?4.4:3.7
  }
  else if(id==='reset'){spread=0;isolated='';simulator.stop();orient(-1,'lower');sync()}
  else if(id==='rotate'){orbit.autoRotate=!orbit.autoRotate;btn.classList.toggle('on',orbit.autoRotate);dirty=true}
- else if(id==='prev'||id==='next'||id==='compare'){playing=false;goStep(id==='prev'?step-1:id==='compare'?(step===4?0:4):(step+1)%5)}
+ else if(id==='prev'||id==='next'||id==='compare'){
+  playing=false
+  const prior=id==='compare'&&proc===5?tween:null
+  goStep(id==='prev'?step-1:id==='compare'?(step===4?0:4):(step+1)%5)
+  if(id==='compare'&&proc===5)tween=prior
+ }
  else if(id==='play'){playing=!playing;if(playing&&step===4)goStep(0);playTime=performance.now();info()}
  else if(id==='risk')modal('<h2>风险与恢复</h2><p>'+procedures[proc].risk+'</p><h3>术前评估</h3><p>医生会了解病史、用药、口腔健康和手术目标，结合影像评估骨骼与神经关系。正颌治疗通常还需正畸团队共同规划。</p><h3>术后恢复</h3><p>早期可能有肿胀、疼痛和张口受限。口腔清洁、饮食、用药及复诊安排以手术团队指导为准。出现呼吸困难或大量出血时应立即寻求急救。</p><h3>复诊时可询问</h3><p>我的骨骼与神经位置有什么特点？手术会改变哪些功能和外观？有哪些替代方案？感觉恢复和复诊如何安排？</p>')
  else if(id==='help')modal(guide)
- else if(id==='sources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a>')
+ else if(id==='sources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/25/genioplasty_chin_surgery" target="_blank">英国口腔颌面外科医师协会 · 颏成形术 ↗</a><a href="https://my.clevelandclinic.org/health/treatments/24041-sliding-genioplasty" target="_blank">克利夫兰诊所 · 滑动式颏成形术 ↗</a>')
  else if(id==='close')document.querySelector('dialog').close()
- else if(id==='openPhotos')photoSimulator.open()
+ else if(id==='openPhotos'){photoSimulator.open()}
  else if(id==='full'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}
  else if(id==='showLayers'||id==='showInfo'){
   const target=$(mode===4?(id==='showLayers'?'scenes':'adjust'):(id==='showLayers'?'left':'right'))
   const opened=target.classList.contains('open')
   closePanels()
   target.classList.toggle('open',!opened)
+  if(proc===5&&!opened&&target.id==='right')target.scrollTop=0
  }
  if(mobile()&&d.pick){closePanels();$('right').classList.add('open')}
 })
@@ -492,7 +639,10 @@ function pins(){
  const items=mode?proc===0?[['angle','下颌角',[side*40,24,14],-1]]:proc===1?[['upper','上颌骨',[side*24,72,66],1]]:proc===2?[['joint','髁突',[side*49,80,0],-1],['lower','下颌体',[side*22,14,57],1]]:[['upper','上颌骨',[side*24,72,66],1],['lower','下颌体',[side*22,14,57],1]]:[
  ['skull','额骨',[side*28,163,69],-1,'3200'],['face','颧骨',[side*51,94,47],1,side>0?'3287':'3392'],['upper','上颌骨',[side*23,72,66],-1,side>0?'3269':'3375'],['lower','下颌骨',[side*19,13,62],-1,'3289'],['angle','下颌角',[side*40,24,14],1,'3289']]
  if(mode&&proc===4)items.splice(0,items.length,['face','颧骨体',[side*51,76,43],-1],['arch','颧弓',[side*61,81,16],1])
- if(shown('nerve'))items.push(['nerve','下牙槽神经',[side*35,36,19],1],['infra','眶下神经',[side*26,83,66],-1])
+ if(mode&&proc===5){
+  items.splice(0,items.length,['chin','颏部',[0,3,70],-1],['teeth','下前牙',[side*6,26,76],1])
+  if(shown('nerve'))items.push(['mental','颏神经',[side*24,14,60],1])
+ }else if(shown('nerve'))items.push(['nerve','下牙槽神经',[side*35,36,19],1],['infra','眶下神经',[side*26,83,66],-1])
  const placed=[]
  box.innerHTML=''
  for(const [key,title,position,dir,id] of items){
@@ -503,6 +653,7 @@ function pins(){
   if(mode&&step>=3&&key==='upper')world.z+=2.4*movement
   if(mode&&step>=3&&key==='lower')world.z+=(back?-2.4:2.4)*movement
   if(mode&&proc===4&&step>=3)world.x-=3*side*movement
+  if(mode&&proc===5&&step>=3&&key==='chin')world.add(chinOffset())
   if(mode&&key==='angle'&&step===3)world.add(vec(19*side,-15,-4).multiplyScalar(movement))
   const p=world.clone().project(camera)
   if(Math.abs(p.x)>.95||Math.abs(p.y)>.92)continue
