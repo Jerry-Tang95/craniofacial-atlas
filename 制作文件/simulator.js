@@ -78,6 +78,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   nodes.push({id,items,ref,weights,skin})
  }
  let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
+ let showGum=false
  const skin=nodes.find(n=>n.id==='2810')
  const originalTint=skin.items[0].geometry.attributes.color.array
  const mask=new Float32Array(skin.ref.geometry.attributes.position.count)
@@ -154,6 +155,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     const isDental=key==='teeth'||key==='gum'
     mesh.visible=display===0?skin:display===1?!skin:isDental
     if(preset===7&&display===1)mesh.visible=key==='lower'||isDental
+    if(key==='gum'&&!showGum)mesh.visible=false
     if(!mesh.visible&&!['2810','2814','1258','1265'].includes(id))continue
     if(!side&&mesh.userData.shape===shape)continue
     mesh.userData.shape=shape
@@ -230,6 +232,9 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  function panel(){
   $('scenes').innerHTML='<div class="heading">'+icon('layers')+'模拟场景</div>'+scenarios.map(([title],i)=>'<button class="scenario '+(i===preset?'on':'')+'" data-scenario="'+i+'">'+title+icon('chevron-right')+'</button>').join('')+'<div class="settings"><div class="heading">观察层</div><div class="tabs">'+['外观','骨骼','牙列'].map((n,i)=>'<button class="'+(i===display?'on':'')+'" data-display="'+i+'">'+n+'</button>').join('')+'</div></div>'
   $('adjust').innerHTML='<div class="tag">外观模拟</div><h1>'+scenarios[preset][0]+'</h1><p>'+scenarios[preset][1]+'</p><div class="movement"><div>调整进度<span id="amountText">'+amount+'%</span></div><input type="range" id="amount" min="0" max="100" value="'+amount+'" style="--p:'+amount+'%"><div class="ends"><span>术前</span><span>完全调整</span></div></div><div class="row"><button id="brush" '+(display?'disabled':'')+'>'+icon('focus')+'局部擦除</button><button id="undo">'+icon('refresh-ccw')+'撤销擦除</button></div><div class="simnote">在右侧脸部涂抹，局部减弱突出。百分比表示模型形变进度。</div><details '+(preset===6?'open':'')+'><summary>自定义术前形态</summary>'+parameters.map((t,i)=>'<div class="movement"><div>'+t+'<span id="value'+i+'">'+values[i]+'</span></div><input type="range" data-param="'+i+'" min="'+(i===2||i===3?-100:0)+'" max="100" value="'+values[i]+'"></div>').join('')+'</details><button class="footbtn" id="replay">'+icon('play')+'播放术前术后变化</button><button class="footbtn" id="clearSim">'+icon('refresh-ccw')+'恢复当前场景</button>'
+  if(display!==0){
+   $('scenes').querySelector('.settings').insertAdjacentHTML('beforeend','<button id="simGum" aria-pressed="'+showGum+'" class="'+(showGum?'on':'')+'">'+icon('layers')+'牙龈<em></em></button>')
+  }
   $('scenes').insertAdjacentHTML('afterbegin','<button id="openPhotos">'+icon('scan-face')+'导入三视图'+icon('chevron-right')+'</button>')
   const slider=$('amount')
   if(preset===7){
@@ -282,8 +287,16 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   if(mobile())closePanels()
  }
  $('scenes').onclick=e=>{
-  const d=e.target.closest('button')?.dataset
+  const button=e.target.closest('button')
+  const d=button?.dataset
   if(!d)return
+  if(button.id==='simGum'){
+   showGum=!showGum
+   button.classList.toggle('on',showGum)
+   button.setAttribute('aria-pressed',String(showGum))
+   update()
+   return
+  }
   if(d.scenario!==undefined)select(+d.scenario)
   if(d.display!==undefined){
    paint(false)

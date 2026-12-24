@@ -168,7 +168,8 @@ const contourMaterial=new T.LineBasicMaterial({
 })
 let showReference=false
 let mode=0,proc=0,step=0,selected='lower',individual='',isolated='',xray=false,labels=true,spread=0,back=false,playing=false,playTime=0
-let visible=new Set(layers.slice(0,6).map(l=>l[2]))
+const anatomyLayers=()=>new Set(['skull','face','upper','lower','teeth'])
+let visible=anatomyLayers()
 const shown=key=>visible.has(key)&&(!isolated||key===isolated||key==='nerve')
 const mobile=()=>innerWidth<=960
 const closePanels=()=>all('.panel').forEach(p=>p.classList.remove('open'))
@@ -457,13 +458,9 @@ function goStep(index){
  movement=1
  spread=0
  isolated=''
- visible=new Set(['face','upper','lower','teeth','gum'])
- if(proc===0)visible.delete('face')
- if(proc===4){visible.add('skull');visible.delete('gum')}
- if(proc===5){
-  visible.delete('face')
-  if(step>=1)visible.delete('gum')
- }
+ visible=new Set(['face','upper','lower','teeth'])
+ if(proc===0||proc===5)visible.delete('face')
+ if(proc===4)visible.add('skull')
  if(step===1)visible.add('nerve')
  xray=step===1
  selected=proc===5?'chin':proc===4?'face':proc===1?'upper':'lower'
@@ -498,7 +495,7 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
   return
  }
  dimensions()
- visible=new Set(layers.slice(0,6).map(l=>l[2]))
+ visible=anatomyLayers()
  if(mode)goStep(0)
  else{sync();orient()}
  closePanels()
@@ -514,7 +511,7 @@ $('spread').oninput=e=>{
  spread=+e.target.value/100
  const rebuild=mode||isolated
  isolated=''
- if(mode){mode=0;step=0;playing=false;visible=new Set(layers.slice(0,6).map(l=>l[2]));xray=false;document.body.classList.remove('chinMode')}
+ if(mode){mode=0;step=0;playing=false;visible=anatomyLayers();xray=false;document.body.classList.remove('chinMode')}
  if(before===0||spread===0||Math.abs(spread-before)>.1)orient(-1,'lower')
  else if(tween)tween.zoom=1/(1+spread*.63)
  else{camera.zoom=1/(1+spread*.63);camera.updateProjectionMatrix()}
