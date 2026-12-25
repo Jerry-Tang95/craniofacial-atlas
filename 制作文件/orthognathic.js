@@ -4,7 +4,7 @@ export const frontTeeth=new Set(['1258','1259','1260','1272','1273','1274','1265
 export const premolars=new Set(['1255','1269','1262','1277'])
 export const upperLift=new T.Vector3(0,2.4,0)
 export const lowerSetback=new T.Vector3(0,2.4,-2.4)
-export const frontSetback=new T.Vector3(0,0,-6.4)
+export const frontSetback=new T.Vector3(0,0,-4.2)
 
 // Blend the anterior edge into the stationary chin at its lower border.
 // The correction fades out below the tooth sockets and the fixation points.
@@ -16,8 +16,8 @@ export function blendChin(mesh,progress){
  data.blend=progress
  for(let i=0;i<pos.count;i++){
   const y=data.rest[3*i+1],z=data.rest[3*i+2]
-  const weight=(1-T.MathUtils.smoothstep(y,3,10))*T.MathUtils.smoothstep(z,59,70)
-  pos.setZ(i,z+5.7*weight*progress)
+  const weight=(1-T.MathUtils.smoothstep(y,4.8,10))*T.MathUtils.smoothstep(z,59,70)
+  pos.setZ(i,z-frontSetback.z*weight*progress)
  }
  pos.needsUpdate=true
  mesh.geometry.computeVertexNormals()
@@ -31,10 +31,10 @@ export function segmentInfo(id){
  if(id==='liftLower')return {plan:6,source:'3289',role:'moving'}
  if(id==='liftMark'||id==='liftRest')return {plan:6,source:'3289',role:'mark'}
  if(id.startsWith('liftRamus_'))return {plan:6,source:'3289',role:'base'}
- const match=/^(lift|liftGap|frontBase|frontMove|frontGap)_(\d+)$/.exec(id)
+ const match=/^(lift|liftGap|liftCheek|frontBase|frontMove|frontGap)_(\d+)$/.exec(id)
  if(!match)return null
  const [,type,source]=match
- const role=type.endsWith('Gap')?'gap':type==='frontBase'?'base':'moving'
+ const role=type.endsWith('Gap')?'gap':type==='frontBase'||type==='liftCheek'?'base':'moving'
  return {plan:type.startsWith('lift')?6:7,source,role}
 }
 

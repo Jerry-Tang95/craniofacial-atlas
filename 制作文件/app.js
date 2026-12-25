@@ -301,7 +301,7 @@ function updateReference(){
  if(activeLower())ids.push('body')
  if(proc===4)ids.push(...cheekIds.map(id=>id+'d'))
  if(proc===5)ids.push('chinsegment')
- if(proc===6)ids.push(...liftIds.map(id=>'lift_'+id),'liftLower')
+ if(proc===6)ids.push(...upperIds.map(id=>'lift_'+id),'liftLower')
  if(proc===7)ids.push(...frontIds.slice(0,3).map(id=>'frontMove_'+id))
  for(const id of ids){
   const source=byId[id]
@@ -375,7 +375,7 @@ function model(){
   if(demo&&step>=1){
    if(proc===6){
     if(liftIds.includes(id)||id.endsWith('b'))show=false
-    if(id.endsWith('a'))show=shown(key)
+    if(id.endsWith('a'))show=key==='upper'&&shown(key)
     if(id==='3289')show=false
    }else{
     const locating=step===1&&locatePremolars

@@ -32,7 +32,8 @@ def targets(data):
     candidates=surface[idx==i]
     if len(candidates):
      delta=np.dot(candidates[0]-point,direction)
-     if -4<delta<.45:course[i]=candidates[0]
+     if -4<delta<.45 or (name.startswith('liftUpper') and name.endswith('_30') and delta<0):
+      course[i]=candidates[0]
    # Bridge a step instead of tracing down a cut wall.
    for j in range(3):
     for i in range(1,len(course)-1):
@@ -50,10 +51,10 @@ def targets(data):
   # Match each demonstration's final surface, including the stepped edges.
   shoot('liftUpper'+str(s)+'_15',[id+'a','lift_'+id],[[s*x,y,100] for x,y in [(15,76),(16.5,71),(16.5,64),(21,62.5)]],[0,0,-1],[0,2.4,0])
   cheek='3287' if s==1 else '3392'
-  shoot('liftUpper'+str(s)+'_30',[cheek+'a','lift_'+id],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(61,51)]],[-s,0,0],[0,2.4,0])
+  shoot('liftUpper'+str(s)+'_30',['liftCheek_'+cheek,'lift_'+id],[[s*100,y,z] for y,z in [(76,51),(71,52),(63,55),(59,56)]],[-s,0,0],[0,2.4,0])
   shoot('liftLower'+str(s),['liftRamus_'+str(s),'liftBody'],[[s*100,31,z] for z in [22,28,35,39]],[-s,0,0])
-  shoot('frontUpper'+str(s),['frontBase_'+id,'frontMove_'+id],[[s*14,y,100] for y in [72,68,63,59]],[0,0,-1],[0,0,-6.4])
-  shoot('frontLower'+str(s),['frontBase_3289','frontMove_3289'],[[s*100,10,z] for z in [47,50.5,56,59]],[-s,0,0],[0,0,-6.4])
+  shoot('frontUpper'+str(s),['frontBase_'+id,'frontMove_'+id],[[s*14,y,100] for y in [72,68,61,57]],[0,0,-1],[0,0,-4.2])
+  shoot('frontLower'+str(s),['frontBase_3289','frontMove_3289'],[[s*100,10,z] for z in [47,50.5,56,59]],[-s,0,0],[0,0,-4.2])
   id='3287' if s==1 else '3392'
   shoot('upper'+str(s)+'_30',[id+'a',id+'b'],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(62,53)]],[-s,0,0],[0,0,2.4])
   shoot('cheek'+str(s)+'_body',[id+'c','fixed'+id],[[s*x,y,100] for x,y in [(36,74),(40,74),(45,74),(49,74)]],[0,0,-1])

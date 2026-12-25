@@ -156,32 +156,42 @@ def simulate_angle(source):
 simulate_angle(meshes['3289'])
 # Additional bimaxillary teaching example. The strip and moving segment
 # partition the original upper jaw, so the gap closes at the final position.
-for k in ['3269','3375','3273','3379','3395','3287','3392']:
+for k in ['3269','3375','3273','3379','3395']:
  _,base=cut(make(meshes[k]),[0,1,0],67)
  strip,segment=cut(base,[0,1,0],64.6)
  store('lift_'+k,out(segment),[([0,1,0],64.6)])
  store('liftGap_'+k,out(strip),[([0,1,0],64.6),([0,1,0],67)])
+ # Keep each cheek intact and fit its underside to the raised maxilla.
+ if k in ['3269','3375']:
+  cheek='3287' if k=='3269' else '3392'
+  raised=segment.translate([0,2.4,0])
+  fitted=make(meshes[cheek])-raised
+  assert len(fitted.decompose())==1 and (fitted^raised).volume()<.01
+  store('liftCheek_'+cheek,out(fitted))
 # Separate the anterior tooth-bearing segments and the intervening spaces.
 # These coordinates are specific to the reference model.
+front_width=4.2
 for k in ['3269','3375','3289','1252','1253']:
  up=k in ['3269','3375','1252']
  source=make(meshes[k])
- height=([0,-1,0],-65.5) if up else ([0,1,0],3.0)
+ height=([0,-1,0],-63.5) if up else ([0,1,0],4.8)
  direction=[0,0,1] if up else [0,-.27,1]
- limit=66.2 if up else 56.8
+ limit=66.2 if up else 56.5
  arch,rest=cut(source,*height)
  segment,rear=cut(arch,direction,limit)
- gap,stationary=cut(rear,direction,limit-6.4)
+ gap,stationary=cut(rear,direction,limit-front_width)
  base=rest+stationary
- planes=[height,(direction,limit),(direction,limit-6.4)]
+ planes=[height,(direction,limit),(direction,limit-front_width)]
  store('frontBase_'+k,out(base),planes)
  store('frontMove_'+k,out(segment),planes)
  store('frontGap_'+k,out(gap),planes)
  assert abs(source.volume()-base.volume()-segment.volume()-gap.volume())<.01
- assert (base^segment.translate([0,0,-6.4])).volume()<.01
- if k=='3289':
-  for tooth in ['1258','1259','1260','1272','1273','1274']:
-   assert (base^make(meshes[tooth]).translate([0,0,-6.4])).volume()<.01
+ shift=[0,0,-front_width]
+ assert (base^segment.translate(shift)).volume()<.01
+ if k in ['3269','3375','3289']:
+  teeth=['1265','1266','1267','1279','1280','1281'] if up else ['1258','1259','1260','1272','1273','1274']
+  for tooth in teeth:
+   assert (base^make(meshes[tooth]).translate(shift)).volume()<.01
 # Separate an outer ramus shell from the tooth-bearing segment.
 # The medial and lateral boundaries meet along the anterior ridge.
 def split_jaw(slope=0):
