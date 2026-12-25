@@ -21,11 +21,12 @@ function angleOffset(x,y,z,width){
  return Math.sign(x)*4*(width-1)*ramp(Math.abs(x),20,41)*region
 }
 
-function angleSkin(x,y,z,width,progress){
+function angleSkin(x,y,z,width,progress,extra){
  const a=Math.abs(x)
  const cheek=ramp(a,22,48)*gauss(y-24,26)*ramp(z,-15,8)*(1-ramp(z,32,64))
  const rim=ramp(a,18,40)*ramp(z,-9,12)*(1-ramp(z,21,55))*gauss(y-16,21)
- return [Math.sign(x)*width*(5*cheek-progress*(2*cheek+3*rim)),width*progress*rim]
+ const lateral=5*cheek-progress*(2*cheek+3*rim)-extra*4*rim
+ return [Math.sign(x)*width*lateral,width*rim*(progress+.65*extra)]
 }
 
 // Derive the polishing band from the actual cut surface. The shared boundary
@@ -254,6 +255,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  cutMaterial.onBeforeCompile=intactMaterial.onBeforeCompile
  cutMaterial.vertexColors=false
  const cuts=new Map()
+ const maxAngleLevel=Object.keys(byId).filter(id=>/^simangle_[1-9]\d*$/.test(id)).length
  const removed=new T.MeshStandardMaterial({color:0xff9854,roughness:.75})
  // Keep the retained and removed meshes from the same Boolean partition.
  function angleCut(level){
@@ -273,8 +275,14 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   }
   return cuts.get(level)
  }
+ function angleExtra(progress){
+  return preset===1?Math.max(0,2*progress-1):0
+ }
  function updateAngle(width,progress){
-  const level=Math.round(8*width*progress*(2-progress))
+  // Keep the reference cut at level six and use the remaining levels above 50%.
+  const extra=angleExtra(progress)
+  const steps=extra?6+(maxAngleLevel-6)*extra:8*progress*(2-progress)
+  const level=Math.round(width*steps)
   const cut=angleCut(level)
   for(let side=0;side<2;side++){
    const item=jaw.items[side]
@@ -297,7 +305,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    }
   }
   if($('showCut')){
-   $('cutRange').textContent=level?level+' / 8 档':'未切除'
+   $('cutRange').textContent=level?level+' / '+maxAngleLevel+' 档':'未切除'
    $('showCut').disabled=!cut
    $('showCut').classList.toggle('on',showCut&&!!cut)
    $('showCut').textContent=showCut&&cut?'隐藏切除骨块':'显示切除骨块'
@@ -405,6 +413,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const progress=side?amount/100:0
+    const extra=angleExtra(progress)
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
     const chinForward=(values[5]||0)*.085*ratio
     const chinLength=(values[6]||0)*.065*ratio
@@ -418,7 +427,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       dz=(a*.48*weights[w]+c*weights[w+1]+d*weights[w+2])*r
       dy=-e*weights[w+3]*r
       if(id==='2810'&&width){
-       const [lateral,rim]=angleSkin(x,y,z,width,progress)
+       const [lateral,rim]=angleSkin(x,y,z,width,progress,extra)
        dx+=lateral
        dy+=rim*4
        dz+=rim*1.5

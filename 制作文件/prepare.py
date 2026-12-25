@@ -113,7 +113,7 @@ for level in range(1,9):
   part,_=cut(piece,[s,0,0],0)
   store('angle_'+str(level)+'_'+str(s),out(part),planes)
  data['angle_'+str(level)].append(round(piece.volume()/1000,2))
-# The appearance simulator uses one widened reference jaw for all eight cuts.
+# The appearance simulator uses one widened reference jaw for all twelve cuts.
 # Build the retained jaw and the two pieces from complementary Boolean volumes.
 def simulate_angle(source):
  def smooth(t):
@@ -128,7 +128,7 @@ def simulate_angle(source):
  z=np.arange(-3.5,57,1.)
  # A curved sagittal profile joins the posterior border and the lower body.
  profile=-.54*z-.58*3.5*np.logaddexp(0,(z-20.7)/3.5)+2.5*np.logaddexp(0,-z/1.5)
- for level in range(1,9):
+ for level in range(1,13):
   outline=[[-z[-1],-30],[-z[0],-30]]+list(zip(-z,30+level+profile))
   cutter=md.Manifold.extrude(md.CrossSection([outline]),140)
   cutter=cutter.transform([[0,0,1,-70],[0,1,0,0],[-1,0,0,0]])
