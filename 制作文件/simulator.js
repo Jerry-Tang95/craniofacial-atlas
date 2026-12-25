@@ -17,16 +17,16 @@ const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
 // All three pieces share the same reference shape. The width control only
 // adjusts the preoperative flare and is independent of the amount removed.
 function angleOffset(x,y,z,width){
- const region=ramp(y,5,20)*(1-ramp(y,30,60))*(1-ramp(z,18,45))*ramp(z,-12,2)
- const corner=(1-ramp(y,26,34))*(1-ramp(z,16,25))
- return Math.sign(x)*(4+3*corner)*(width-1)*ramp(Math.abs(x),20,41)*region
+ const region=ramp(y,5,20)*(1-ramp(y,23,36))*(1-ramp(z,14,35))*ramp(z,-12,2)
+ const corner=(1-ramp(y,22,32))*(1-ramp(z,13,23))
+ return Math.sign(x)*(4+2*corner)*(width-1)*ramp(Math.abs(x),20,41)*region
 }
 
 function angleSkin(x,y,z,width,progress,extra,wideAngle){
  const a=Math.abs(x)
  const cheek=ramp(a,22,48)*gauss(y-24,26)*ramp(z,-15,8)*(1-ramp(z,32,64))
  const rim=ramp(a,18,40)*ramp(z,-9,12)*(1-ramp(z,21,55))*gauss(y-16,21)
- const flare=wideAngle?3.5*rim*Math.max(0,1-2*progress):0
+ const flare=wideAngle?2.5*rim*Math.max(0,1-2*progress):0
  const lateral=5*cheek+flare-progress*(2*cheek+3*rim)-extra*4*rim
  return [Math.sign(x)*width*lateral,width*rim*(progress+.65*extra)]
 }
