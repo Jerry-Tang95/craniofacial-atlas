@@ -122,7 +122,8 @@ def simulate_angle(source):
  wide=source.copy()
  x,y,z=wide.vertices.T
  region=smooth((y-5)/15)*(1-smooth((y-30)/30))*(1-smooth((z-18)/27))*smooth((z+12)/14)
- wide.vertices[:,0]+=np.sign(x)*4*smooth((abs(x)-20)/21)*region
+ corner=(1-smooth((y-26)/8))*(1-smooth((z-16)/9))
+ wide.vertices[:,0]+=np.sign(x)*(4+3*corner)*smooth((abs(x)-20)/21)*region
  base=make(wide)
  store('simangle_0',wide)
  z=np.arange(-3.5,57,1.)
