@@ -1,5 +1,5 @@
 import {buildPlates} from './fixation.js'
-import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,segmentInfo,createProfile,createBrackets,blendChin} from './orthognathic.js'
+import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,segmentInfo,createProfile,createBrackets,blendChin,createPremolarGuide} from './orthognathic.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -185,7 +185,7 @@ for(const s of [-1,1]){
 const plates=buildPlates(scene,anchors)
 const profile=createProfile(scene,byId['2810'].geometry)
 const brackets=createBrackets(scene,parts)
-const dentalHighlight=material(0xe24b3c,.48)
+const premolarGuide=createPremolarGuide(scene)
 const spaceHighlight=material(0xe25441,.65)
 // Follow the two outer planes of the body/ramus split in prepare.py.
 // Mark the surface facing the viewer, rather than just the buried cut faces.
@@ -353,6 +353,7 @@ function followJawNerve(p,shift){
 function model(){
  updateReference()
  const demo=mode===2&&newPlan()
+ premolarGuide(demo&&proc===7&&step===1&&shown('upper')&&shown('lower')&&!xray)
  profile(demo&&showProfile&&step!==4&&!xray&&!spread,proc,step>=3?movement:0)
  brackets(proc,demo&&step===4&&showBrackets&&shown('teeth')&&!spread)
  if(mode===4)return
@@ -386,7 +387,8 @@ function model(){
     if(id==='3289')show=false
     if(id==='body'||id.startsWith('ramus'))show=shown('lower')&&(id!=='body'||step!==4)
    }else{
-    if(frontIds.includes(id)||premolars.has(id)&&step>1)show=false
+    if(step===1&&segment)show=false
+    if(step>1&&(frontIds.includes(id)||premolars.has(id)))show=false
    }
   }
   p.visible=show
@@ -394,7 +396,6 @@ function model(){
   const isSelected=individual===id
   let surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
   if(demo&&step===1&&segment?.role==='gap')surface=spaceHighlight
-  if(demo&&proc===7&&step===1&&premolars.has(id))surface=dentalHighlight
   if(demo&&proc===6&&id.startsWith('ramus'))surface=mat.lower
   if(demo&&proc===6&&step===1&&id==='body')surface=markedBody
   if(demo&&step===2&&segment?.role==='moving'&&key!=='gum')surface=highlight
@@ -610,6 +611,7 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
  simulator.root.visible=mode===4
  if(mode===4){
   profile(false)
+  premolarGuide(false)
   brackets(0,false)
   parts.forEach(p=>p.visible=false)
   plates.forEach(p=>p.visible=false)
