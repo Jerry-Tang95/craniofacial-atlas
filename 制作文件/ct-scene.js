@@ -3,7 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {MeshBVH} from 'three-mesh-bvh'
 
 const vector=p=>new T.Vector3(...p)
-const colors=[0xffb35b,0x76d9da]
+const colors=[0xffb35b,0xff8a70]
 const dispose=obj=>obj.traverse(o=>{
  o.geometry?.dispose()
  o.material?.dispose()

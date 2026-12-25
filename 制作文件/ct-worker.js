@@ -1,5 +1,6 @@
 import {indexFiles,decodeSeries} from './ct-dicom.js'
 import {gridFor,classify,surfaces} from './ct-volume.js'
+import {faceFrame,teachingPlan} from './ct-auto.js'
 
 let series,grid
 const progress=text=>postMessage({type:'progress',text})
@@ -19,10 +20,18 @@ self.onmessage=async ({data})=>{
    grid=null
    postMessage({id,volume},[volume.pixels.buffer])
   }else if(type==='build'){
-   const {volume,threshold,quality,regions}=data
+   const {volume,threshold,quality}=data
+   let regions=data.regions,offsets
    if(volume){
     progress('按患者坐标重采样')
     grid=gridFor(volume,quality)
+   }
+   if(data.auto){
+    progress('识别颌面轮廓，估算教学演示区域')
+    const frame=faceFrame(grid,threshold,data.filter)
+    const plan=teachingPlan(frame,data.auto.procedure,data.auto.parts)
+    regions=plan.regions
+    offsets=plan.offsets
    }
    progress('分离骨段')
    const {labels,counts,overlaps}=classify(grid,threshold,regions,data.filter)
@@ -31,7 +40,7 @@ self.onmessage=async ({data})=>{
    progress('生成骨面和截骨边界')
    const meshes=surfaces(grid,labels,threshold,regions.length+1)
    if(!meshes[0].faces.length)throw Error('没有可显示的剩余骨面，请检查阈值和选区')
-   postMessage({id,meshes,counts,step:grid.step},meshes.flatMap(m=>[m.vertices.buffer,m.faces.buffer]))
+   postMessage({id,meshes,counts,regions,offsets,step:grid.step},meshes.flatMap(m=>[m.vertices.buffer,m.faces.buffer]))
   }
  }catch(e){
   postMessage({id,error:e instanceof Error?e.message:'影像处理失败，请核对文件和编码'})

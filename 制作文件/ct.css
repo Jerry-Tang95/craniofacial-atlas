@@ -79,6 +79,8 @@ body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 #ct button{padding:5px 8px;font-size:12px}
 #ctWork{display:flex;flex-direction:column;overflow:auto}
 #ctStage{order:-1;flex:none;height:clamp(300px,46dvh,480px)}
+#ctStage:has(#ctPlayback:not([hidden])){height:clamp(365px,58dvh,540px)}
+#ctStage:has(#ctPlayback:not([hidden])) #ctCanvas{height:calc(100% - 92px)}
 #ctSlices{flex:none;height:205px}
 .ctPlane span{font-size:10px;top:2px;left:4px}
 #ctControls{flex:none;padding:12px 18px}

@@ -18,7 +18,7 @@ export function createCT(){
  const dialog=$('ct')
  let worker,scene,volume,drawSlices,space,cursor,threshold,quality,busy=false,request=0
  let procedure,regions=[],active,stage,counts,gridStep,offsets,anchors,placing,editMode,ghost,timer
- let filter=true,radius=3,lesson,animation
+ let filter=true,radius=3,lesson,animation,automatic=false
  const status=(text,error=false)=>{
   $('ctStatus').textContent=text
   $('ctStatus').classList.toggle('ctError',error)
@@ -146,12 +146,12 @@ export function createCT(){
     region.placed=true
     region.edits=[]
     editMode=null
-   const pending=regions.find(part=>!part.placed)
-   status(pending?'还需定位'+pending.name+'。点击右侧「定位'+pending.name+'」继续。':'定位已完成，请核对橙色选区和截骨面后勾选确认框')
+    const pending=regions.find(part=>!part.placed)
+    status(pending?'还需定位'+pending.name+'。点击右侧「定位'+pending.name+'」继续。':'定位已完成，请核对橙色选区和截骨面后勾选确认框')
    }
    else region.edits.push({center:point.slice(),radius,add:editMode==='add'})
    editor()
-   if(regions.every(part=>part.placed))$('ctCheck').parentElement.scrollIntoView({block:'nearest'})
+   if(innerWidth>720&&regions.every(part=>part.placed))$('ctCheck').parentElement.scrollIntoView({block:'nearest'})
   }
   redraw()
  }
@@ -196,6 +196,7 @@ export function createCT(){
  function setup(){
   stop()
   procedure=$('ctProcedure').value
+  automatic=false
   stage=0
   regions=[]
   active=0
@@ -213,22 +214,50 @@ export function createCT(){
   scene.display(0,[],false,[],false)
   const options=modes[procedure]
   $('ctParts').innerHTML=(options?'<div class="ctRow"><select id="ctSide" aria-label="演示范围">'+options.map((name,i)=>'<option value="'+i+'" '+(i===2?'selected':'')+'>'+name+'</option>').join('')+'</select></div>':'')+
-   '<p>在切片中定位各骨段，调整选区和截骨面。请确认牙根、神经管及扫描范围。</p>'+button('ctStart','定位骨段',true)
-  $('ctStart').onclick=()=>{
+   '<div class="ctRow">'+button('ctAuto','自动演示',true)+button('ctStart','手动定位')+'</div>'+
+   '<p>根据当前 CT 的骨骼轮廓估算演示区域，自动播放。移动量为教学示例。</p>'
+  $('ctAuto').onclick=()=>start(true)
+  $('ctStart').onclick=()=>start(false)
+  function start(auto){
    const side=Number($('ctSide')?.value||0)
    lesson=procedures[procedure==='jaw'?side+1:{angle:0,cheek:4,chin:5}[procedure]]
-   regions=names[procedure].filter((_,i)=>side===2||side===i).map(name=>selection(name,cursor))
+   const parts=names[procedure].filter((_,i)=>side===2||side===i)
+   if(auto){
+    status('正在根据当前 CT 生成演示')
+    send('build',{auto:{procedure,parts},threshold,quality,filter},data=>{
+     regions=data.regions
+     offsets=data.offsets
+     automatic=true
+     prepareParts()
+     ghost=true
+     $('ctGhost').setAttribute('aria-pressed','true')
+     showCut(data)
+     if(procedure==='chin'||procedure==='jaw')scene.view('left')
+     $('ctStage').scrollIntoView({block:'start'})
+     $('ctPlay').click()
+    })
+    return
+   }
+   regions=parts.map(name=>selection(name,cursor))
    offsets=regions.map(()=>[0,0,0])
-   anchors=regions.map(()=>[])
-   $('ctParts').innerHTML='<div class="ctRow">'+regions.map((r,i)=>'<button data-ct-part="'+i+'">'+r.name+'</button>').join('')+'</div>'+
-    button('ctBack','重新选择范围')
-   $('ctBack').onclick=setup
-   $('ctGuide').innerHTML='<details><summary>术式说明与风险</summary><p>'+lesson.intro+'</p><p>'+lesson.risk+'</p></details>'
+   prepareParts()
    stage=1
    editMode='center'
    editor()
    redraw()
    status('点击三维骨面或切片，定位'+regions[0].name+'中心')
+  }
+  function prepareParts(){
+   anchors=regions.map(()=>[])
+   cursor=regions[0].center.slice()
+   $('ctParts').innerHTML='<div class="ctRow">'+regions.map((r,i)=>'<button data-ct-part="'+i+'">'+r.name+'</button>').join('')+'</div>'+
+    '<div class="ctRow">'+button('ctBack','重新选择范围')+(automatic?button('ctAdjust','调整选区'):'')+'</div>'
+   $('ctBack').onclick=setup
+   if(automatic){
+    $('ctAdjust').onclick=()=>{automatic=false;go(1);invalidate()}
+    highlight()
+   }
+   $('ctGuide').innerHTML='<details><summary>术式说明与风险</summary><p>'+lesson.intro+'</p><p>'+lesson.risk+'</p></details>'
   }
   redraw()
  }
@@ -237,7 +266,7 @@ export function createCT(){
   const limit=Math.max(20,Math.ceil(2*Math.max(...space.extent)))
   const pending=regions.findIndex(part=>!part.placed)
   const ready=pending===-1
-  const verified=$('ctCheck')?.checked&&$('ctPlayback').hidden===false
+  const verified=$('ctCheck')?.checked&&!$('ctPlayback').hidden
   $('ctEditor').innerHTML='<div class="ctRow">'+button('ctPick','定位中心')+button('ctUse','使用十字点')+'</div>'+
    slider('width','左右宽度',2,limit,r.width)+slider('depth','前后深度',2,limit,r.depth)+slider('height','上下高度',2,limit,r.height)+
    slider('offset','截骨高度',-r.height/2,r.height/2,r.offset,.5)+slider('slopeX','左右倾斜',-1.5,1.5,r.slopeX,.05,'')+
@@ -285,7 +314,8 @@ export function createCT(){
   for(const item of dialog.querySelectorAll('[data-ct-part]')){
    const i=+item.dataset.ctPart
    item.setAttribute('aria-pressed',i===active)
-   item.textContent=regions[i].name+(regions[i].placed?' ✓':' · 待定位')
+   item.textContent=regions[i].name+(automatic?'':regions[i].placed?' ✓':' · 待定位')
+   item.style.color=automatic?(i?'#ff9d87':'#ffbd74'):''
    item.onclick=()=>{
     active=i
     placing=false
@@ -309,14 +339,15 @@ export function createCT(){
  }
  function cut(){
   editMode=null
-  send('build',{regions,threshold,quality,filter},data=>{
+  send('build',{regions,threshold,quality,filter},showCut)
+ }
+ function showCut(data){
    counts=data.counts
    scene.load(data.meshes)
    $('ctPlayback').hidden=false
    $('ctSteps').innerHTML=steps.map((name,i)=>'<button data-ct-step="'+i+'">'+name+'</button>').join('')
    for(const el of $('ctSteps').children)el.onclick=()=>go(+el.dataset.ctStep)
-   go(2)
-  })
+   if(!automatic)go(2)
  }
  function motion(){
   const removal=procedure==='angle'
@@ -355,13 +386,13 @@ export function createCT(){
   stage=next
   placing=false
   editMode=null
-  $('ctEditor').hidden=stage!==1
+  $('ctEditor').hidden=stage!==1||automatic
   $('ctMotion').hidden=stage<3
   $('ctGuide').hidden=stage===1
-  if(stage===1){
+  if(stage===1&&!automatic){
    editor()
    status('核对选区，修改后请重新生成骨段')
-  }else motion()
+  }else if(stage>=3)motion()
   $('ctPrev').disabled=stage===0
   $('ctNext').disabled=stage===4
   $('ctGhost').disabled=stage<3
@@ -382,10 +413,13 @@ export function createCT(){
   const removal=procedure==='angle'
   scene.display(stage,offsets,ghost,anchors,removal)
   $('ctMeasure').textContent=stage<2?'':regions.map((r,i)=>r.name+' · '+fmt(counts[i]*gridStep**3/1000)+' cm³').join('\n')
-  if(stage===1)return
+  if(stage===1&&!automatic)return
+  if(stage===1){status('自动估算的演示区域 · 请查看橙色选区');return}
   const intersect=stage>=3&&!(stage===4&&removal)&&scene.collision()
   const hint=stage===2?'下一步可设置移动方向和距离':stage===3?'调整距离后可播放完整过程':stage===4&&removal?'显示切除后骨骼':stage===4?'固定位置仅作示意':'请对照原始切片核对骨段'
-  status(intersect?'骨面相交，请核对移动量和选区':steps[stage]+' · '+hint,intersect)
+  if(automatic){
+   status(steps[stage]+' · 自动估算的教学演示'+(intersect?' · 骨面相交，仅展示移动方向':''),intersect)
+  }else status(intersect?'骨面相交，请核对移动量和选区':steps[stage]+' · '+hint,intersect)
  }
  $('ctPrev').onclick=()=>go(stage-1)
  $('ctNext').onclick=()=>go(stage+1)
