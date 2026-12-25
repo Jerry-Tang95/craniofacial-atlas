@@ -396,8 +396,12 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  function update(){
   for(const pair of ears)for(const ear of pair)ear.visible=display===0
   const shape=values.join(',')
+  // In the combined scene the jaw flare is a starting shape, like the
+  // other six sliders. Only the dedicated cut uses the widened mesh.
+  const combined=preset===6
   const width=values[1]/100
-  const cut=updateAngle(width,amount/100)
+  const cutWidth=combined?0:width
+  const cut=updateAngle(cutWidth,amount/100)
   for(const {id,items,ref,skin,weights} of nodes){
    for(let side=0;side<2;side++){
     const mesh=items[side]
@@ -411,8 +415,9 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     mesh.userData.shape=shape
     const g=mesh.geometry,buf=g.attributes.position
     const cutJaw=id==='3289'&&side&&cut
-    const base=cutJaw?cut.source.attributes.position:id==='3289'&&width?wide.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
+    const base=cutJaw?cut.source.attributes.position:id==='3289'&&cutWidth?wide.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
+    const flare=combined?width*ratio:width
     const cheekScale=preset===0 && ratio>0 ? 0.85 : 1
     const a=values[0]*.13*cheekScale,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const progress=side?amount/100:0
@@ -429,8 +434,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       dx=Math.sign(x)*a*weights[w]*r
       dz=(a*.48*weights[w]+c*weights[w+1]+d*weights[w+2])*r
       dy=-e*weights[w+3]*r
-      if(id==='2810'&&width){
-       const [lateral,rim]=angleSkin(x,y,z,width,progress,extra,preset===1)
+      if(id==='2810'&&flare){
+       const [lateral,rim]=angleSkin(x,y,z,flare,combined?0:progress,extra,preset===1)
        dx+=lateral
        dy+=rim*4
        dz+=rim*1.5
@@ -452,7 +457,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      }else{
       const up=ref.userData.group==='up'
       if(key==='lower'||!up&&isDental){
-       if(id==='3289'&&width)dx=angleOffset(x,y,z,width)
+       if(id==='3289'&&flare)dx=angleOffset(x,y,z,combined?1+flare:flare)
        dz=d*ramp(z,-8,36)*ratio
        dy=(!up&&isDental?e*.32:0)*ratio-contactRelief*(isDental?1:ramp(z,8,45))
       }
@@ -475,7 +480,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     }
     buf.needsUpdate=true
     // Preserve angle-weighted normals at the thin triangles bordering the cut.
-    if(id!=='3289'||width!==1)g.computeVertexNormals()
+    if(id!=='3289'||cutWidth!==1)g.computeVertexNormals()
     g.computeBoundingSphere()
     g.computeBoundingBox()
    }
