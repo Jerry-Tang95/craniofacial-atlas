@@ -22,10 +22,11 @@
     <button data-ct-mode="angle">下颌角</button>
     <button data-ct-mode="jaw">正颌</button>
     <button data-ct-mode="chin">颏成形</button>
+    <button data-ct-mode="summary">综合模拟</button>
    </div>
    <h3>观察层</h3>
    <div class="ctRow">
-    <button id="ctSkin">外观</button><button id="ctBone">骨骼</button>
+    <button id="ctBone">骨骼</button><button id="ctSkin">外观</button>
    </div>
    <p id="ctAvailability"></p>
    <details id="ctScan">
@@ -48,6 +49,12 @@
   <section id="ctControls">
    <h2 id="ctTitle"></h2>
    <div id="ctPlan" hidden>
+    <div id="ctSummary" hidden>
+     <p>勾选要叠加的场景，点击「调整」可返回修改。</p>
+     <div id="ctCombined"></div>
+     <p id="ctCombinedHint"></p>
+    </div>
+    <div id="ctSingle">
     <div id="ctDirections" class="ctRow"></div>
     <label class="ctAmount">调整进度 <output id="ctPercent">50%</output>
      <input type="range" min="0" max="200" id="ctAmount" value="50">
@@ -64,6 +71,7 @@
      <button id="ctClearBrush">清除擦除</button>
     </div>
     <p id="ctHint">在右侧模型上涂抹，局部减弱形变。</p>
+    </div>
     <button id="ctPlay" class="ctPrimary">播放术前术后变化</button>
     <button id="ctRestore">恢复当前场景</button>
    </div>

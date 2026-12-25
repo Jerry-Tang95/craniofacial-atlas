@@ -1,7 +1,7 @@
 
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {displacement} from './ct-morph.js'
+import {addDisplacement} from './ct-morph.js'
 
 function geometry(data){
  const geo=new T.BufferGeometry()
@@ -19,18 +19,27 @@ function layer(data,material){
  const after=new T.Mesh(adjusted,material)
  const base=original.attributes.position.array
  const position=adjusted.attributes.position
- const mask=new Float32Array(position.count)
- const history=[]
- let field=null,stroke=null
- return {before,after,base,mask,history,
-  prepare(frame,settings,skin){
-   field=frame?displacement(base,frame,settings,skin):null
+ const edits=new Map()
+ const field=new Float32Array(base.length)
+ let active=null,stroke=null
+ return {before,after,
+  prepare(frame,plans,skin,mode){
+   active=mode
+   field.fill(0)
+   // All contributions use the same original coordinates, regardless of edit order.
+   for(const plan of plans){
+    const key=plan.settings.mode
+    if(mode&&key!==mode)continue
+    if(!mode&&(!plan.included||!plan.progress))continue
+    const mask=mode?null:edits.get(key)?.mask
+    addDisplacement(field,base,frame,plan.settings,skin,mode?1:plan.progress/100,mask)
+   }
   },
   update(amount){
-   if(!field)return
+   const mask=edits.get(active)?.mask
    const dest=position.array
-   for(let i=0;i<mask.length;i++){
-    const t=amount*(1-mask[i])
+   for(let i=0;i<position.count;i++){
+    const t=mask?amount*(1-mask[i]):amount
     const j=i*3
     dest[j]=base[j]+field[j]*t
     dest[j+1]=base[j+1]+field[j+1]*t
@@ -43,6 +52,9 @@ function layer(data,material){
   },
   begin(){stroke=null},
   paint(point,radius){
+   if(!active)return false
+   if(!edits.has(active))edits.set(active,{mask:new Float32Array(position.count),history:[]})
+   const {mask,history}=edits.get(active)
    let changed=false
    const pos=position.array
    for(let i=0;i<mask.length;i++){
@@ -63,6 +75,12 @@ function layer(data,material){
    }
    return changed
   },
+  history(){return edits.get(active)?.history.length||0},
+  undo(){
+   const edit=edits.get(active)
+   if(edit?.history.length)edit.mask.set(edit.history.pop())
+  },
+  clearBrush(key){edits.delete(key)},
   dispose(){
    original.dispose()
    adjusted.dispose()
@@ -168,11 +186,10 @@ export function createScene({boneMaterial},onEdit){
   if(current)root.remove(current.before,current.after)
   current=layers[key]
   root.add(current.before,current.after)
-  current.update(amount)
   draw()
  }
- function prepare(settings){
-  for(const [key,item] of Object.entries(layers))item.prepare(frame,settings,key==='skin')
+ function prepare(plans,mode){
+  current.prepare(frame,plans,current===layers.skin,mode)
  }
  function update(progress){
   amount=progress/100
@@ -204,14 +221,11 @@ export function createScene({boneMaterial},onEdit){
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{down=false}
  return {load,select,prepare,update,view,
   setBrush(on,size){brush=on;radius=size;down=false;orbit.enabled=!on;canvas.classList.toggle('painting',on)},
-  undo(){if(current.history.length)current.mask.set(current.history.pop());update(amount*100)},
-  history(){return current?.history.length||0},
-  clearBrush(all=false){
-   for(const item of all?Object.values(layers):[current]){
-    item.history.length=0
-    item.mask.fill(0)
-   }
-   if(!all)update(amount*100)
+  undo(){current.undo();update(amount*100)},
+  history(){return current?.history()||0},
+  clearBrush(key,all=false){
+   for(const item of all?Object.values(layers):[current])item.clearBrush(key)
+   update(amount*100)
   },
   dispose(){
    disposed=true

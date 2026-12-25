@@ -21,6 +21,11 @@
 #ctCases,#ctControls{overflow:auto;scrollbar-width:thin;background:#121f2d;padding:22px 17px}
 #ctScenarios{display:grid;gap:7px}
 #ctScenarios button{justify-content:flex-start;padding:12px 14px}
+#ct #ctScenarios [data-ct-mode=summary]{color:var(--mint);border-color:#62e6ce60;justify-content:center}
+#ctCombined>div{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}
+#ctCombined label{display:flex;align-items:center;gap:6px;flex:1;cursor:pointer}
+#ctCombined input{accent-color:var(--mint);width:16px;height:16px;margin:0}
+#ctCombined output{margin-left:auto;color:var(--mint);font-variant-numeric:tabular-nums}
 #ctCases h3{margin:0 0 14px;color:#edf5fc;font-size:15px}
 #ctCases h3:not(:first-child){margin-top:25px}
 #ctCases .ctRow button{flex:1}
@@ -75,7 +80,7 @@ body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 #ctWork{display:flex;flex-direction:column;overflow:auto}
 #ctStage{flex:none;order:-1;height:clamp(340px,56dvh,560px)}
 #ctCases,#ctControls{flex:none;overflow:visible;padding:14px 18px}
-#ctScenarios{grid-template-columns:repeat(4,1fr)}
+#ctScenarios{grid-template-columns:repeat(5,1fr)}
 #ctScenarios button{justify-content:center;padding:8px 5px}
 #ctCases h3{font-size:14px;margin-bottom:8px}
 #ctCases h3:not(:first-child){margin-top:14px}
@@ -95,6 +100,7 @@ body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 #ctCompare b{padding-top:8px;font-size:12px}
 #ctCompare b+b{border-left:0;border-top:1px solid #ffffff24}
 #ctScenarios{grid-template-columns:repeat(2,1fr)}
+#ctScenarios [data-ct-mode=summary]{grid-column:1/-1}
 #ctOpen svg{display:none}
 }
 @media(max-width:380px){#ct header strong{font-size:12px}#ct header{gap:4px;padding-inline:6px}#ct button{padding-inline:6px}}

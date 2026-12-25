@@ -9,11 +9,16 @@ const modes={
  jaw:{title:'正颌',controls:[['upper','上颌前后',3],['lower','下颌前后',-3]]},
  chin:{title:'颏成形',controls:[['forward','下巴前后',4],['length','下巴长度',0]]}
 }
+function newPlan(mode){
+ const settings={mode}
+ for(const [name,,value] of modes[mode].controls)settings[name]=value
+ return {settings,progress:50,included:false}
+}
 const slider=(id,label,min,max,value,step=1,unit=' mm')=>
  '<label class="ctSlider">'+label+'<input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"><output>'+value+unit+'</output></label>'
 export function createCT(rendering){
  const dialog=$('ct')
- let worker,scene,volume,quality,qualityStep,request=0,frame,skin,settings,mode,level,playing,brush=false
+ let worker,scene,volume,quality,qualityStep,request=0,frame,skin,plans,settings,mode,playing,brush=false
  const choices=dialog.querySelectorAll('[data-ct-mode]')
  const status=(text,error=false)=>{
   $('ctStatus').textContent=text
@@ -26,7 +31,7 @@ export function createCT(rendering){
  function stop(){
   cancelAnimationFrame(playing)
   playing=null
-  $('ctPlay').textContent='播放术前术后变化'
+  $('ctPlay').textContent=mode==='summary'?'播放综合变化':'播放术前术后变化'
  }
  function reset(){
   stop()
@@ -34,7 +39,7 @@ export function createCT(rendering){
   worker?.terminate()
   worker=null
   scene?.dispose()
-  scene=volume=frame=skin=settings=null
+  scene=volume=frame=skin=plans=settings=mode=null
   brush=false
   $('ctOptions').replaceChildren()
   $('ctAvailability').textContent=''
@@ -43,6 +48,7 @@ export function createCT(rendering){
   $('ctThreshold').replaceChildren()
   $('ctDirections').replaceChildren()
   $('ctMotion').replaceChildren()
+  $('ctCombined').replaceChildren()
   $('ctBrushOptions').hidden=true
   $('ctBrush').textContent='局部擦除'
   $('ctBrush').setAttribute('aria-pressed','false')
@@ -100,7 +106,7 @@ export function createCT(rendering){
    if(message.error){
     if(type==='build'&&frame){
      $('ctPlan').hidden=false
-     $('ctTitle').textContent=modes[mode].title+'模拟'
+     $('ctTitle').textContent=mode==='summary'?'综合模拟':modes[mode].title+'模拟'
      $('ctSkin').disabled=!skin
      $('ctBone').disabled=false
      for(const item of choices)item.disabled=false
@@ -155,11 +161,15 @@ export function createCT(rendering){
   const min=Math.floor(volume.low),max=Math.ceil(volume.high)
   const threshold=volume.hu?Math.min(max-1,Math.max(min,300)):Math.round(min+(max-min)*.38)
   $('ctThreshold').innerHTML=slider('ctLevel',volume.hu?'骨阈值':'灰度阈值',volume.hu?Math.max(min,-500):min,volume.hu?Math.min(max,2000):max,threshold,1,unit)
-  scene=createScene(rendering,brushButtons)
+  plans=Object.fromEntries(Object.keys(modes).map(key=>[key,newPlan(key)]))
+  scene=createScene(rendering,()=>{
+   plans[mode].included=true
+   brushButtons()
+  })
   rebuild()
  }
  function describe(){
-  const text=!frame?'未识别到完整颌面范围，仅显示原始骨骼。':!skin?'缺少可用的面部软组织轮廓，已切换为骨骼模拟。':'外观取自当前 CT 的面部表面，拖动可同步旋转。'
+  const text=!frame?'未识别到完整颌面范围，仅显示原始骨骼。':!skin?'缺少可用的面部软组织轮廓，已切换为骨骼模拟。':'拖动可同步旋转，点击外观可查看当前 CT 的面部表面。'
   $('ctAvailability').textContent=text
   status(!frame?text:'本机重建 · 网格 '+qualityStep+' mm · '+(skin?'外观与骨骼可切换':'仅骨骼模拟'),!frame)
  }
@@ -185,8 +195,8 @@ export function createCT(rendering){
    $('ctPlan').hidden=!frame
    $('ctTitle').textContent=frame?'':'原始骨骼'
    $('ctCompare').lastElementChild.textContent=frame?'术后 · 模拟示意':'原始骨骼 · 同步视图'
-   selectLayer(skin?'skin':'bone')
-   if(frame)selectMode('chin')
+   selectLayer('bone')
+   if(frame)selectMode(mode||'chin')
    describe()
   })
  }
@@ -194,10 +204,10 @@ export function createCT(rendering){
  function selectLayer(key){
   stop()
   setBrush(false)
-  level=key
-  scene.select(level)
-  $('ctSkin').setAttribute('aria-pressed',level==='skin')
-  $('ctBone').setAttribute('aria-pressed',level==='bone')
+  scene.select(key)
+  $('ctSkin').setAttribute('aria-pressed',key==='skin')
+  $('ctBone').setAttribute('aria-pressed',key==='bone')
+  if(frame&&mode)render()
   brushButtons()
  }
  $('ctSkin').onclick=()=>selectLayer('skin')
@@ -214,11 +224,17 @@ export function createCT(rendering){
   setBrush(false)
   mode=key
   if(mode!=='angle'&&!$('ctAngleGuide').hidden)scene.view('oblique')
-  const config=modes[mode]
-  settings={mode}
-  for(const [name,,value] of config.controls)settings[name]=value
+  settings=plans[mode]?.settings
   for(const el of choices)el.setAttribute('aria-pressed',el.dataset.ctMode===key)
-  $('ctTitle').textContent=config.title+'模拟'
+  $('ctSingle').hidden=!settings
+  $('ctSummary').hidden=!!settings
+  $('ctRestore').hidden=!settings
+  $('ctTitle').textContent=settings?modes[mode].title+'模拟':'综合模拟'
+  if(!settings){
+   summary()
+   render()
+   return
+  }
   $('ctAngleGuide').hidden=mode!=='angle'
   $('ctDirections').innerHTML=mode==='chin'?['前移','后移','缩短','延长'].map((name,i)=>'<button data-ct-direction="'+i+'">'+name+'</button>').join(''):''
   for(const el of $('ctDirections').children)el.onclick=()=>{
@@ -227,14 +243,49 @@ export function createCT(rendering){
    settings.forward=forward
    settings.length=length
    controls()
-   scene.prepare(settings)
-   adjust(50)
+   change(50)
   }
   controls()
-  scene.clearBrush(true)
-  scene.prepare(settings)
-  adjust(50)
+  render()
   brushButtons()
+ }
+ function summary(){
+  const rows=$('ctCombined')
+  rows.replaceChildren()
+  for(const [key,plan] of Object.entries(plans)){
+   const row=document.createElement('div')
+   row.innerHTML='<label><input type="checkbox">'+modes[key].title+'<output>'+plan.progress+'%</output></label><button>调整</button>'
+   const box=row.querySelector('input')
+   box.checked=plan.included
+   box.onchange=()=>{
+    stop()
+    plan.included=box.checked
+    render()
+   }
+   row.querySelector('button').onclick=()=>selectMode(key)
+   rows.append(row)
+  }
+ }
+ function render(){
+  scene.prepare(Object.values(plans),settings?.mode)
+  if(settings){
+   $('ctPlay').disabled=plans[mode].progress===0
+   adjust(plans[mode].progress)
+  }else{
+   const active=Object.values(plans).some(plan=>plan.included&&plan.progress)
+   $('ctCombinedHint').textContent=active?'':'勾选场景并设置大于 0% 的进度即可查看变化。'
+   $('ctPlay').disabled=!active
+   scene.update(100)
+  }
+ }
+ function change(value,refresh=true){
+  plans[mode].progress=value
+  plans[mode].included=value>0
+  if(refresh)render()
+  else{
+   $('ctPlay').disabled=value===0
+   adjust(value)
+  }
  }
  function controls(){
   $('ctMotion').innerHTML=modes[mode].controls.map(([name,label,,min=-10])=>slider('ct-'+name,label,min,10,settings[name],.5)).join('')
@@ -244,8 +295,7 @@ export function createCT(rendering){
     stop()
     settings[name]=+input.value
     directions()
-    scene.prepare(settings)
-    adjust(+$('ctAmount').value)
+    change(plans[mode].progress)
    }
   }
   directions()
@@ -264,18 +314,27 @@ export function createCT(rendering){
   $('ctBrush').disabled=value===0
   if(!value&&brush)setBrush(false)
  }
- $('ctAmount').oninput=()=>{stop();adjust(+$('ctAmount').value)}
- $('ctReference').onclick=()=>{stop();adjust(50)}
- $('ctRestore').onclick=()=>{selectMode(mode);scene.view('oblique')}
+ $('ctAmount').oninput=()=>{
+  stop()
+  change(+$('ctAmount').value,false)
+ }
+ $('ctReference').onclick=()=>{stop();change(50,false)}
+ $('ctRestore').onclick=()=>{
+  plans[mode]=newPlan(mode)
+  scene.clearBrush(mode,true)
+  selectMode(mode)
+  scene.view('oblique')
+ }
  $('ctPlay').onclick=()=>{
   if(playing){stop();return}
   setBrush(false)
-  const end=+$('ctAmount').value||100
+  const end=settings?plans[mode].progress:100
   const start=performance.now()
   $('ctPlay').textContent='暂停播放'
   function tick(now){
    const t=Math.min(1,(now-start)/3000)
-   adjust(Math.round(t*end))
+   if(settings)adjust(Math.round(t*end))
+   else scene.update(100*t)
    if(t===1)stop()
    else playing=requestAnimationFrame(tick)
   }
@@ -298,7 +357,7 @@ export function createCT(rendering){
   if(brush&&innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
  }
  $('ctUndo').onclick=()=>{scene.undo();brushButtons()}
- $('ctClearBrush').onclick=()=>{scene.clearBrush();brushButtons()}
+ $('ctClearBrush').onclick=()=>{scene.clearBrush(mode);brushButtons()}
  $('ctRadius').oninput=()=>{
   $('ctSize').textContent=$('ctRadius').value+' mm'
   scene.setBrush(brush,+$('ctRadius').value)
