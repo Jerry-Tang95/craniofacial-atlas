@@ -20,10 +20,20 @@ try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawi
 catch(e){$('hint').textContent='浏览器无法启动 WebGL 2，请在支持硬件加速的浏览器中打开。';throw e}
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.65))
 renderer.setClearColor(0,0)
-const composer=new EffectComposer(renderer)
-const ao=new N8AOPass(scene,camera,1,1)
-Object.assign(ao.configuration,{aoRadius:15,intensity:4.1,distanceFalloff:1.8,halfRes:true,aoSamples:20,denoiseSamples:8,denoiseIterations:2,transparencyAware:false})
-composer.addPass(ao)
+function boneLighting(renderer,scene,camera){
+ const composer=new EffectComposer(renderer)
+ const ao=new N8AOPass(scene,camera,1,1)
+ Object.assign(ao.configuration,{aoRadius:15,intensity:4.1,distanceFalloff:1.8,halfRes:true,aoSamples:20,denoiseSamples:8,denoiseIterations:2,transparencyAware:false})
+ composer.addPass(ao)
+ scene.add(new T.HemisphereLight(0xfff9ee,0xb9c6db,.74))
+ for(const [color,power,x,y,z] of [[0xfff0df,2.45,-75,130,105],[0xfff9ee,1.15,110,65,50],[0xc4e4ff,2.85,-100,55,-100],[0xffe8d5,.37,20,-80,50]]){
+  const light=new T.DirectionalLight(color,power)
+  light.position.set(x,y,z)
+  scene.add(light)
+ }
+ return composer
+}
+const composer=boneLighting(renderer,scene,camera)
 const orbit=new OrbitControls(camera,canvas)
 orbit.enableDamping=true
 orbit.dampingFactor=.14
@@ -34,17 +44,6 @@ orbit.zoomSpeed=.8
 orbit.panSpeed=.65
 orbit.target.set(0,105,0)
 camera.position.set(490,150,635)
-const hemi=new T.HemisphereLight(0xfff9ee,0xb9c6db,.74)
-scene.add(hemi)
-function light(color,power,x,y,z){
- const l=new T.DirectionalLight(color,power)
- l.position.set(x,y,z)
- scene.add(l)
-}
-light(0xfff0df,2.45,-75,130,105)
-light(0xfff9ee,1.15,110,65,50)
-light(0xc4e4ff,2.85,-100,55,-100)
-light(0xffe8d5,.37,20,-80,50)
 const {data:models,anchors,texture}=JSON.parse($('data').textContent)
 $('data').remove()
 function unpack(b64,Type){
@@ -905,7 +904,7 @@ function render(now){
 }
 const simulator=createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty:()=>dirty=true,closePanels,mobile})
 const photoSimulator=createPhotoSimulator()
-createCT()
+createCT({boneMaterial,boneLighting})
 sync()
 dimensions()
 orient()

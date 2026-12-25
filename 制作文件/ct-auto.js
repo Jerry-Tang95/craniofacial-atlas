@@ -40,7 +40,22 @@ export function faceFrame(grid,threshold,filter){
     jaw.depth<width*.45||chin.depth>jaw.depth*.7||face.width<width*1.08||
     Math.abs(chin.x-jaw.x)>width*.2||chin.front>jaw.front+jaw.depth*.3||
     jaw.back<chin.back+jaw.depth*.35)fail()
- return {x:jaw.x,z:origin[2]+bottom*step,width,depth:jaw.depth,
+ const z=origin[2]+bottom*step
+ // Find a shared dividing level in the anterior projection rather than
+ // leaving an unmoved strip between independently sized jaw boxes.
+ let division=z+width*.5,minimum=Infinity
+ for(let k=bottom+Math.round(width*.46/step);k<=bottom+Math.round(width*.57/step);k++){
+  let count=0
+  for(let j=0;j<h;j++){
+   const y=origin[1]+step*j
+   if(y<jaw.front||y>jaw.front+jaw.depth*.6)continue
+   for(let i=0;i<w;i++){
+    if(Math.abs(origin[0]+step*i-jaw.x)<width*.3)count+=labels[i+w*(j+h*k)]
+   }
+  }
+  if(count<minimum){minimum=count;division=origin[2]+k*step}
+ }
+ return {x:jaw.x,z,division,width,depth:jaw.depth,
   front:jaw.front,back:jaw.back,chin,face}
 }
 export function teachingPlan(frame,procedure,parts){
@@ -48,32 +63,34 @@ export function teachingPlan(frame,procedure,parts){
  const regions=[],offsets=[]
  for(const name of parts){
   const side=name.startsWith('右')?-1:1
-  let center,span,move,slopeY=0,slopeX=0
+  let center,span,move,slopeY=0,slopeX=0,shape=procedure
   if(procedure==='chin'){
-   center=[chin.x,chin.front+chin.depth*.12,z+width*.13]
-   span=[width*.56,depth*.48,width*.36]
-   move=[0,-5,-4]
+   center=[chin.x,chin.front+chin.depth*.14,z+width*.145]
+   span=[width*.7,depth*.73,width*.4]
+   slopeY=-.22
+   move=[0,-4,-2]
   }else if(procedure==='angle'){
-   center=[x+side*width*.46,back-depth*.14,z+width*.29]
-   span=[width*.38,depth*.54,width*.5]
-   slopeY=.38
-   move=[side*12,5,-12]
+   center=[x+side*width*.41,back-depth*.26,z+width*.29]
+   span=[width*.48,depth*.73,width*.67]
+   slopeY=.54
+   move=[side*10,6,-9]
   }else if(procedure==='cheek'){
    center=[face.x+side*face.width*.46,front+depth*.57,z+width*.98]
-   span=[face.width*.28,depth*.92,width*.52]
+   span=[face.width*.3,depth*.95,width*.42]
    slopeX=side*.16
-   move=[-side*4,0,0]
+   move=[-side*3,0,0]
   }else if(name==='上颌'){
-   center=[x,front+depth*.29,z+width*.73]
-   span=[width*.91,depth*.85,width*.38]
+   center=[x,front+depth*.31,z+width*.735]
+   span=[width*.95,depth*.87,width*.62]
    move=[0,-4,0]
   }else{
-   center=[x,front+depth*.39,z+width*.51]
+   shape='lower'
+   center=[x,front+depth*.39,frame.division]
    span=[width*1.2,depth*1.05,width*1.1]
-   move=[0,4,0]
+   move=[0,3,0]
   }
   const [w,d,h]=span.map(Math.round)
-  regions.push({name,center,width:w,depth:d,height:h,offset:0,slopeX,slopeY,
+  regions.push({name,shape,division:frame.division,midline:face.x,center,width:w,depth:d,height:h,offset:0,slopeX,slopeY,
    above:false,connected:false,edits:[],placed:true})
   offsets.push(move)
  }

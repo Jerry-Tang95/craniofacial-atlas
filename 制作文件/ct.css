@@ -51,6 +51,13 @@
 #ctControls #ctCheck:disabled{cursor:not-allowed}
 #ctControls label:has(#ctCheck:enabled){cursor:pointer;min-height:34px;color:var(--mint)}
 #ctGuide summary{color:var(--mint);cursor:pointer;margin:14px 0 8px}
+#ctLesson .ctProgress{display:flex;gap:5px;margin-top:20px}
+#ctLesson .ctProgress i{height:4px;flex:1;background:#334759;border-radius:4px}
+#ctLesson .ctProgress .lit{background:var(--mint)}
+#ctLesson h3{border:0;color:#f4f7fb;font-size:17px;margin-top:10px;padding:0}
+#ctLesson p{line-height:1.8;font-size:13px}
+#ctStage{background:radial-gradient(ellipse 65% 82% at 48% 46%,#344957 0,#1e303f 49%,#101b28 100%)}
+#ctStage:before{content:'';position:absolute;inset:0;background:radial-gradient(#c5dffb19 .8px,transparent 1px) 0 0/22px 22px;mask-image:linear-gradient(#0009,black,#0008);pointer-events:none}
 #ctControls .ctPrimary{flex:1}
 #ctStatus{background:#101c28;min-height:32px;padding:7px 16px;color:var(--mint);text-align:center}
 #ct .ctError{color:#ffc18d}

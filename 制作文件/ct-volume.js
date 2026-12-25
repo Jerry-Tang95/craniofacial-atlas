@@ -13,7 +13,17 @@ export function volumeSpace({size,axes,spacing}){
 export function contains(region,p){
  const [x,y,z]=p.map((v,i)=>v-region.center[i])
  if(Math.abs(x)>region.width/2||Math.abs(y)>region.depth/2||Math.abs(z)>region.height/2)return false
- const dist=z-region.offset-x*region.slopeX-y*region.slopeY
+ let dist=z-region.offset-x*region.slopeX-y*region.slopeY
+ if(region.shape==='jaw'&&p[2]<=region.division)return false
+ if(region.shape==='chin')dist+=region.height*.26*(2*x/region.width)**2
+ if(region.shape==='angle')dist=Math.max(dist,z-region.offset-1.05*y-region.depth*.18)
+ if(region.shape==='cheek'){
+  const outward=Math.abs(x+region.center[0]-region.midline)
+  const edge=region.width*.5
+  if(outward<Math.abs(region.center[0]-region.midline)-edge*(.78-.38*(y/region.depth)**2))return false
+  dist=Math.max(dist,z-region.offset-.18*y-.35*edge)
+ }
+ if(region.shape==='lower'&&y>0)dist+=Math.max(0,y-region.depth*.24)*.56
  return region.above?dist>=0:dist<=0
 }
 export function gridFor(volume,quality){
@@ -126,6 +136,33 @@ export function classify(grid,threshold,regions,filter){
  return {labels,counts,overlaps}
 }
 
+// For the completed teaching view only, render the outer envelope of overlapping
+// parts. The original labels and separate meshes remain available for comparison.
+export function envelope(grid,labels,threshold,offsets){
+ const {size:[w,h,d],step,values}=grid
+ const merged=new Uint8Array(labels.length)
+ const intensities=new Float32Array(labels.length)
+ const shifts=offsets.map(offset=>offset.map(v=>Math.round(v/step)))
+ let overlaps=0
+ for(let i=0;i<labels.length;i++){
+  const part=labels[i]
+  if(!part)continue
+  let target=i
+  if(part>1){
+   const [dx,dy,dz]=shifts[part-2]
+   const x=i%w+dx,y=Math.floor(i/w)%h+dy,z=Math.floor(i/(w*h))+dz
+   if(x<=0||x>=w-1||y<=0||y>=h-1||z<=0||z>=d-1)return null
+   target=x+w*(y+h*z)
+  }
+  if(merged[target])overlaps++
+  merged[target]=1
+  intensities[target]=Math.max(intensities[target],values[i])
+ }
+ if(!overlaps)return null
+ for(let i=0;i<labels.length;i++)if(!merged[i])intensities[i]=threshold-500
+ return surfaces({...grid,values:intensities},merged,threshold,1)[0]
+}
+
 // Surface nets. Each boundary cube contributes a vertex for each adjacent bone label.
 // The two sides of a cut share the same edge intersections.
 export function surfaces(grid,labels,threshold,parts){
@@ -136,7 +173,7 @@ export function surfaces(grid,labels,threshold,parts){
  for(let a=0;a<8;a++)for(let axis=0;axis<3;axis++){
   if(!(a&(1<<axis)))edges.push([a,a|(1<<axis),axis])
  }
- const meshes=Array.from({length:parts},()=>({vertices:[],faces:[],cache:new Int32Array(w*h*2)}))
+ const meshes=Array.from({length:parts},()=>({vertices:[],faces:[],seams:[],cache:new Int32Array(w*h*2)}))
  const ids=new Uint8Array(8)
  const layer=w*h
  let total=0
@@ -153,9 +190,10 @@ export function surfaces(grid,labels,threshold,parts){
    const vertex=mesh.vertices.length/3
    if(++total>1200000)throw Error('表面过于复杂，请提高骨阈值或选择快速预览')
    mesh.cache[i%(2*layer)]=vertex
-   let sx=0,sy=0,sz=0,n=0
+   let sx=0,sy=0,sz=0,n=0,seam=false
    for(const [u,v,axis] of edges){
     if((ids[u]===label)===(ids[v]===label))continue
+    if(ids[u]&&ids[v])seam=true
     const lo=values[i+offsets[u]],hi=values[i+offsets[v]]
     const t=ids[u]&&ids[v]||!Number.isFinite(lo+hi) ? .5 : Math.max(.03,Math.min(.97,(threshold-lo)/(hi-lo)))
     sx+=(u&1)+(axis===0?t:0)
@@ -169,7 +207,41 @@ export function surfaces(grid,labels,threshold,parts){
     else mesh.faces.push(vertex,e,c,vertex,c,b)
    }
    mesh.vertices.push(origin[0]+step*(x+sx/n),origin[1]+step*(y+sy/n),origin[2]+step*(z+sz/n))
+   mesh.seams.push(seam?1:0)
   }
  }
- return meshes.map(m=>({vertices:new Float32Array(m.vertices),faces:new Uint32Array(m.faces)}))
+ return meshes.map(m=>{
+  const vertices=new Float32Array(m.vertices),faces=new Uint32Array(m.faces),seams=new Uint8Array(m.seams)
+  smooth(vertices,faces,seams,step)
+  return {vertices,faces,seams}
+ })
+}
+
+// Alternate smoothing and expansion to suppress voxel steps while keeping thin
+// bone and the two sides of a cut in registration. Bound the display correction.
+function smooth(vertices,faces,seams,step){
+ const original=vertices.slice()
+ const sums=new Float32Array(vertices.length)
+ const weights=new Uint16Array(seams.length)
+ for(let i=0;i<faces.length;i++)weights[faces[i]]++
+ for(const factor of [.52,-.54,.48,-.5,.35]){
+  sums.fill(0)
+  for(let i=0;i<faces.length;i+=3){
+   const a=faces[i]*3,b=faces[i+1]*3,c=faces[i+2]*3
+   for(let k=0;k<3;k++){
+    const sum=vertices[a+k]+vertices[b+k]+vertices[c+k]
+    sums[a+k]+=sum-vertices[a+k]
+    sums[b+k]+=sum-vertices[b+k]
+    sums[c+k]+=sum-vertices[c+k]
+   }
+  }
+  for(let i=0;i<weights.length;i++){
+   if(!weights[i]||seams[i])continue
+   const at=3*i
+   for(let k=at;k<at+3;k++){
+    const delta=(sums[k]/(weights[i]*2)-vertices[k])*factor
+    vertices[k]=Math.min(original[k]+step*.55,Math.max(original[k]-step*.55,vertices[k]+delta))
+   }
+  }
+ }
 }

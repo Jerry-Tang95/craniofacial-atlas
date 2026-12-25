@@ -1,5 +1,5 @@
 import {indexFiles,decodeSeries} from './ct-dicom.js'
-import {gridFor,classify,surfaces} from './ct-volume.js'
+import {gridFor,classify,surfaces,envelope} from './ct-volume.js'
 import {faceFrame,teachingPlan} from './ct-auto.js'
 
 let series,grid
@@ -40,7 +40,9 @@ self.onmessage=async ({data})=>{
    progress('生成骨面和截骨边界')
    const meshes=surfaces(grid,labels,threshold,regions.length+1)
    if(!meshes[0].faces.length)throw Error('没有可显示的剩余骨面，请检查阈值和选区')
-   postMessage({id,meshes,counts,regions,offsets,step:grid.step},meshes.flatMap(m=>[m.vertices.buffer,m.faces.buffer]))
+   const combined=data.auto&&['jaw','cheek'].includes(data.auto.procedure)?envelope(grid,labels,threshold,offsets):null
+   const buffers=combined?[...meshes,combined]:meshes
+   postMessage({id,meshes,combined,counts,regions,offsets,step:grid.step},buffers.flatMap(m=>[m.vertices.buffer,m.faces.buffer,m.seams.buffer]))
   }
  }catch(e){
   postMessage({id,error:e instanceof Error?e.message:'影像处理失败，请核对文件和编码'})
