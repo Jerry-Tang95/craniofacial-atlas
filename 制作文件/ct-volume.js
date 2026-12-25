@@ -17,11 +17,11 @@ export function contains(region,p){
  if(region.shape==='jaw'&&p[2]<=region.division)return false
  if(region.shape==='chin')dist+=region.height*.26*(2*x/region.width)**2
  if(region.shape==='angle')dist=Math.max(dist,z-region.offset-1.05*y-region.depth*.18)
- if(region.shape==='cheek'){
-  const outward=Math.abs(x+region.center[0]-region.midline)
-  const edge=region.width*.5
-  if(outward<Math.abs(region.center[0]-region.midline)-edge*(.78-.38*(y/region.depth)**2))return false
-  dist=Math.max(dist,z-region.offset-.18*y-.35*edge)
+ if(region.profile){
+  const {y0,step,strip,side,base,ceiling}=region.profile
+  const row=strip[Math.round((p[1]-y0)/step)]
+  if(!row||side*(p[0]-region.midline)<row[0]||p[2]<base||p[2]>ceiling)return false
+  dist=p[2]-Math.min(ceiling,row[1]+region.height*.2)-region.offset-x*region.slopeX-y*region.slopeY
  }
  if(region.shape==='lower'&&y>0)dist+=Math.max(0,y-region.depth*.24)*.56
  return region.above?dist>=0:dist<=0
@@ -136,14 +136,12 @@ export function classify(grid,threshold,regions,filter){
  return {labels,counts,overlaps}
 }
 
-// For the completed teaching view only, render the outer envelope of overlapping
-// parts. The original labels and separate meshes remain available for comparison.
-export function envelope(grid,labels,threshold,offsets){
- const {size:[w,h,d],step,values}=grid
- const merged=new Uint8Array(labels.length)
- const intensities=new Float32Array(labels.length)
+// Detect interior overlap as well as intersecting surfaces. Never fuse the
+// two outlines into a new mesh that could be read as a completed operation.
+export function overlapsAfterMove(grid,labels,offsets){
+ const {size:[w,h,d],step}=grid
+ const occupied=new Uint8Array(labels.length)
  const shifts=offsets.map(offset=>offset.map(v=>Math.round(v/step)))
- let overlaps=0
  for(let i=0;i<labels.length;i++){
   const part=labels[i]
   if(!part)continue
@@ -151,16 +149,13 @@ export function envelope(grid,labels,threshold,offsets){
   if(part>1){
    const [dx,dy,dz]=shifts[part-2]
    const x=i%w+dx,y=Math.floor(i/w)%h+dy,z=Math.floor(i/(w*h))+dz
-   if(x<=0||x>=w-1||y<=0||y>=h-1||z<=0||z>=d-1)return null
+   if(x<=0||x>=w-1||y<=0||y>=h-1||z<=0||z>=d-1)return true
    target=x+w*(y+h*z)
   }
-  if(merged[target])overlaps++
-  merged[target]=1
-  intensities[target]=Math.max(intensities[target],values[i])
+  if(occupied[target])return true
+  occupied[target]=1
  }
- if(!overlaps)return null
- for(let i=0;i<labels.length;i++)if(!merged[i])intensities[i]=threshold-500
- return surfaces({...grid,values:intensities},merged,threshold,1)[0]
+ return false
 }
 
 // Surface nets. Each boundary cube contributes a vertex for each adjacent bone label.

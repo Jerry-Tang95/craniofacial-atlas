@@ -1,6 +1,6 @@
 <dialog id="ct" aria-label="CT 骨骼手术演示">
  <header><strong>CT 骨骼手术演示</strong><span>本机处理 · 教学示意</span>
-  <button id="ctReset">清空病例</button><button id="ctExit">返回图谱</button>
+  <button id="ctReplace" hidden>更换 CT</button><button id="ctReset">清空病例</button><button id="ctExit">返回图谱</button>
  </header>
  <section id="ctImport">
   <h2>导入头颅或颌面 CT</h2>
@@ -11,7 +11,7 @@
    <input id="ctInput" hidden type="file" multiple>
   </div>
   <div id="ctOptions"></div>
-  <p>影像只在本机内存中处理。返回图谱或清空病例时释放数据。</p>
+  <p>影像只在本机内存中处理。换片后会重新识别骨骼，清除上一套影像的定位和演示。</p>
  </section>
  <div id="ctWork" hidden>
   <section id="ctSlices">

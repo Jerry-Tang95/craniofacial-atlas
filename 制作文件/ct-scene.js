@@ -64,7 +64,7 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
  marker.renderOrder=10
  root.add(marker)
  let meshes=[],ghosts=[],plates=[],bounds,box,original,span=2*Math.max(...extent),start,disposed=false
- let focus=null,automaticPlates=null,combined=null,flight,settle
+ let focus=null,automaticPlates=null,flight,settle
  function draw(){
   if(disposed)return
   clearTimeout(settle)
@@ -137,16 +137,15 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
  function clear(){
   cancelAnimationFrame(flight)
   focus=null
-  for(const item of [...meshes,...ghosts,...plates,box,automaticPlates,combined]){
+  for(const item of [...meshes,...ghosts,...plates,box,automaticPlates]){
    if(!item||item===original)continue
    root.remove(item)
    dispose(item)
   }
   meshes=[];ghosts=[];plates=[];box=null
   automaticPlates=null
-  combined=null
  }
- function load(data,envelope){
+ function load(data){
   clear()
   if(data.length===1&&original){
    root.remove(original)
@@ -154,11 +153,6 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
    original=null
   }
   bounds=new T.Box3()
-  if(envelope){
-   combined=bone(envelope,0,boneMaterial)
-   combined.visible=false
-   root.add(combined)
-  }
   meshes=data.map((m,i)=>{
    const mesh=bone(m,i,boneMaterial)
    root.add(mesh)
@@ -191,16 +185,15 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
   }
   draw()
  }
- function display(step,offsets,ghost,anchors,removal,merge=false){
+ function display(step,offsets,ghost,anchors,removal){
   for(const item of plates){root.remove(item);dispose(item)}
   plates=[]
   marker.visible=step<2
   original.visible=step<2
   if(box)box.visible=step===1
   if(automaticPlates)automaticPlates.visible=step===4&&!removal
-  if(combined)combined.visible=merge
   for(const [i,mesh] of meshes.entries()){
-   mesh.visible=!merge&&(mesh===original?step<2:step>=2&&(!i||!removal||step!==4))
+   mesh.visible=mesh===original?step<2:step>=2&&(!i||!removal||step!==4)
    mesh.position.set(0,0,0)
    if(i){
     mesh.material.color.set(step===4?0xe8cfb5:colors[i-1])
@@ -217,12 +210,13 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
   }
   draw()
  }
- function collision(){
+ function collision(offsets){
+  const positions=offsets?[new T.Vector3(),...offsets.map(vector)]:meshes.map(mesh=>mesh.position)
   for(let i=1;i<meshes.length;i++){
    const a=meshes[i]
    for(let j=0;j<i;j++){
     const b=meshes[j]
-    const delta=a.position.clone().sub(b.position)
+    const delta=positions[i].clone().sub(positions[j])
     if(delta.lengthSq()<.01)continue
     b.geometry.boundsTree??=new MeshBVH(b.geometry)
     const mat=new T.Matrix4().makeTranslation(...delta.toArray())
@@ -236,7 +230,7 @@ export function createScene(extent,locate,{boneLighting,boneMaterial}){
   if(!start||Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>4)return
   const rect=canvas.getBoundingClientRect()
   ray.setFromCamera({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height},camera)
-  const hit=ray.intersectObjects(original?.visible?[original]:combined?.visible?[combined]:meshes.filter(o=>o.visible),false)[0]
+  const hit=ray.intersectObjects(original?.visible?[original]:meshes.filter(o=>o.visible),false)[0]
   if(hit)locate(root.worldToLocal(hit.point).toArray(),Math.max(0,meshes.indexOf(hit.object)))
   else locate(null)
  }

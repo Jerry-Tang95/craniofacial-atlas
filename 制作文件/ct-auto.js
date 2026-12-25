@@ -2,7 +2,7 @@ import {classify} from './ct-volume.js'
 
 // Only for the teaching animation. Locate an approximate lower-face frame from
 // the patient's bone occupancy. Reject volumes without enough geometric cues.
-export function faceFrame(grid,threshold,filter){
+export function faceFrame(grid,threshold,filter,procedure,parts=[]){
  const {size:[w,h,d],step,origin}=grid
  const {labels}=classify(grid,threshold,[],filter)
  const occupied=new Uint32Array(d)
@@ -55,15 +55,86 @@ export function faceFrame(grid,threshold,filter){
   }
   if(count<minimum){minimum=count;division=origin[2]+k*step}
  }
- return {x:jaw.x,z,division,width,depth:jaw.depth,
+ const frame={x:jaw.x,z,division,width,depth:jaw.depth,
   front:jaw.front,back:jaw.back,chin,face}
+ if(procedure==='cheek'){
+  frame.arches={}
+  for(const name of parts){
+   const side=name.startsWith('右')?-1:1
+   frame.arches[side]=traceArch(grid,labels,frame,side)
+  }
+ }
+ return frame
+}
+
+// Trace the lateral ridge independently on each side. The broad facial frame
+// only limits the search; neither the opposite side nor the reference skull
+// supplies the boundary. Require a visible gap to the medial bone.
+function traceArch(grid,labels,frame,side){
+ const {size:[w,h,d],origin,step}=grid
+ const {width,depth,front,z,face}=frame
+ const fail=()=>{throw Error((side>0?'左':'右')+'侧颧弓轮廓或与邻近骨骼的间隙不清，已停止自动演示。请检查原始切片。')}
+ const start=Math.max(1,Math.floor((front+depth*.22-origin[1])/step))
+ const end=Math.min(h-2,Math.ceil((front+depth*1.08-origin[1])/step))
+ const low=Math.max(1,Math.floor((z+width*.76-origin[2])/step))
+ const high=Math.min(d-2,Math.ceil((z+width*1.15-origin[2])/step))
+ const ridge=[]
+ for(let j=start;j<=end;j++){
+  let outer=0,level=0
+  for(let k=low;k<=high;k++){
+   for(let i=side>0?w-2:1;i>0&&i<w-1;i-=side){
+    const lateral=side*(origin[0]+step*i-face.x)
+    if(lateral<width*.35)break
+    if(!labels[i+w*(j+h*k)])continue
+    if(lateral>outer){outer=lateral;level=k}
+    break
+   }
+  }
+  ridge.push({outer,level,y:origin[1]+j*step,j})
+ }
+ const peak=Math.max(...ridge.map(r=>r.outer))
+ if(peak<width*.57||peak>width*1.1)fail()
+ const center=ridge.findIndex(r=>r.outer>=peak*.97)
+ const frontIndex=ridge.findIndex(r=>r.outer>=peak*.84)
+ const rearIndex=ridge.findLastIndex(r=>r.outer>=peak*.96)
+ if(frontIndex<0||center-frontIndex<4||rearIndex-center<4)fail()
+ const samples=ridge.slice(frontIndex,rearIndex+1)
+ const strip=[]
+ let gaps=0
+ for(const [i,r] of samples.entries()){
+  if(r.outer<peak*.76||Math.abs(r.outer-samples[Math.max(0,i-1)].outer)>step*4)fail()
+  const middle=i/(samples.length-1)
+  const outer=r.outer
+  const upper=origin[2]+step*r.level
+  let separated=false
+  const maxDepth=Math.round(width*.23/step)
+  const first=Math.round((face.x+side*outer-origin[0])/step)
+  let gap=0,seen=false
+  for(let t=0;t<maxDepth;t++){
+   const x=first-side*t
+   if(x<0||x>=w)break
+   if(labels[x+w*(r.j+h*r.level)]){
+    if(gap>=2){separated=true;break}
+    seen=true
+   }else if(seen)gap++
+  }
+  if(middle>.35&&middle<.8&&(separated||gap>=3))gaps++
+  const inset=width*(.085+.015*Math.max(0,1-2*middle))
+  strip.push([outer-inset,upper])
+ }
+ if(gaps<samples.length*.22)fail()
+ const base=origin[2]+step*low
+ const ceiling=origin[2]+step*high
+ const y0=samples[0].y,y1=samples.at(-1).y
+ return {center:[face.x+side*peak*.91,(y0+y1)/2,(base+ceiling)/2],
+  span:[peak*.4,y1-y0+step,ceiling-base+step],profile:{y0,step,strip,side,base,ceiling}}
 }
 export function teachingPlan(frame,procedure,parts){
  const {x,z,width,depth,front,back,chin,face}=frame
  const regions=[],offsets=[]
  for(const name of parts){
   const side=name.startsWith('右')?-1:1
-  let center,span,move,slopeY=0,slopeX=0,shape=procedure
+  let center,span,move,slopeY=0,slopeX=0,shape=procedure,profile
   if(procedure==='chin'){
    center=[chin.x,chin.front+chin.depth*.14,z+width*.145]
    span=[width*.7,depth*.73,width*.4]
@@ -75,9 +146,11 @@ export function teachingPlan(frame,procedure,parts){
    slopeY=.54
    move=[side*10,6,-9]
   }else if(procedure==='cheek'){
-   center=[face.x+side*face.width*.46,front+depth*.57,z+width*.98]
-   span=[face.width*.3,depth*.95,width*.42]
-   slopeX=side*.16
+   const arch=frame.arches[side]
+   if(!arch)throw Error('当前影像缺少颧弓轮廓，请重新识别')
+   center=arch.center
+   span=arch.span
+   profile=arch.profile
    move=[-side*3,0,0]
   }else if(name==='上颌'){
    center=[x,front+depth*.31,z+width*.735]
@@ -90,7 +163,7 @@ export function teachingPlan(frame,procedure,parts){
    move=[0,3,0]
   }
   const [w,d,h]=span.map(Math.round)
-  regions.push({name,shape,division:frame.division,midline:face.x,center,width:w,depth:d,height:h,offset:0,slopeX,slopeY,
+  regions.push({name,shape,profile,division:frame.division,midline:face.x,center,width:w,depth:d,height:h,offset:0,slopeX,slopeY,
    above:false,connected:false,edits:[],placed:true})
   offsets.push(move)
  }

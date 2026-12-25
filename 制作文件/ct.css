@@ -5,6 +5,7 @@
 #ct header{height:58px;padding:0 22px;gap:14px;align-items:center}
 #ct header strong{font-size:18px}
 #ct header span{color:var(--muted);margin-right:auto}
+#ctReplace{color:var(--mint)}
 #ct button,#ct select{font:inherit;background:#233445;border:1px solid #ffffff18;border-radius:7px;color:#edf6fa;min-height:34px;padding:6px 11px}
 #ct select{max-width:100%;min-width:0}
 #ct button:hover,#ct button[aria-pressed=true]{background:#1c454a;color:var(--mint);border-color:#62e6ce60}

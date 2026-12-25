@@ -18,7 +18,7 @@ export function createCT(rendering){
  const dialog=$('ct')
  let worker,scene,volume,drawSlices,space,cursor,threshold,quality,busy=false,request=0
  let procedure,regions=[],active,stage,counts,gridStep,offsets,anchors,placing,editMode,ghost,timer
- let filter=true,radius=3,lesson,animation,automatic=false,plates=0,combined=false
+ let filter=true,radius=3,lesson,animation,automatic=false,plates=0,blocked=false
  const status=(text,error=false)=>{
   $('ctStatus').textContent=text
   $('ctStatus').classList.toggle('ctError',error)
@@ -47,6 +47,8 @@ export function createCT(rendering){
   $('ctPlanes').replaceChildren()
   $('ctOptions').replaceChildren()
   $('ctImport').hidden=false
+  $('ctReplace').hidden=true
+  $('ctReset').hidden=false
   $('ctWork').hidden=true
   $('ctPlan').hidden=true
   $('ctPlayback').hidden=true
@@ -61,6 +63,26 @@ export function createCT(rendering){
  }
  $('ctOpen').onclick=()=>{reset();dialog.showModal()}
  $('ctReset').onclick=reset
+ $('ctReplace').onclick=()=>{
+  stop()
+  $('ctWork').hidden=true
+  $('ctImport').hidden=false
+  $('ctReplace').hidden=true
+  $('ctReset').hidden=true
+  $('ctOptions').replaceChildren()
+  const back=document.createElement('button')
+  back.textContent='返回当前 CT'
+  back.onclick=()=>{
+   $('ctImport').hidden=true
+   $('ctWork').hidden=false
+   $('ctReplace').hidden=false
+   $('ctReset').hidden=false
+   display()
+   redraw()
+  }
+  $('ctOptions').append(back)
+  status('请选择新的完整 DICOM 序列')
+ }
  $('ctExit').onclick=()=>dialog.close()
  dialog.onclose=reset
  $('ctFolder').onclick=()=>$('ctDir').click()
@@ -116,6 +138,7 @@ export function createCT(rendering){
   editMode=placing=false
   quality=null
   $('ctImport').hidden=true
+  $('ctReplace').hidden=false
   $('ctWork').hidden=false
   $('ctMeta').textContent=volume.size.join(' × ')+' · '+volume.spacing.map(fmt).join(' × ')+' mm'+(volume.loss?' · 有损影像':'')+(volume.spacing[2]>2?' · 层间距较大':'')
   const unit=volume.hu?' HU':''
@@ -200,7 +223,7 @@ export function createCT(rendering){
   procedure=$('ctProcedure').value
   automatic=false
   plates=0
-  combined=false
+  blocked=false
   stage=0
   regions=[]
   active=0
@@ -220,7 +243,7 @@ export function createCT(rendering){
   const options=modes[procedure]
   $('ctParts').innerHTML=(options?'<div class="ctRow"><select id="ctSide" aria-label="演示范围">'+options.map((name,i)=>'<option value="'+i+'" '+(i===2?'selected':'')+'>'+name+'</option>').join('')+'</select></div>':'')+
    '<div class="ctRow">'+button('ctAuto','自动演示',true)+button('ctStart','手动定位')+'</div>'+
-   '<p>根据当前 CT 的骨骼轮廓估算演示区域，自动播放。移动量为教学示例。</p>'
+   '<p>按当前 CT 的骨骼轮廓估算教学选区。若骨面相交，演示会停在选区核对步骤。</p>'
   $('ctAuto').onclick=()=>start(true)
   $('ctStart').onclick=()=>start(false)
   function start(auto){
@@ -347,11 +370,11 @@ export function createCT(rendering){
  }
  function showCut(data){
    counts=data.counts
-   scene.load(data.meshes,data.combined)
-   combined=!!data.combined
-   plates=automatic?scene.fix(regions,offsets):0
+   scene.load(data.meshes)
+   blocked=automatic&&(data.blocked||scene.collision(offsets))
+   plates=automatic&&!blocked?scene.fix(regions,offsets):0
    $('ctPlayback').hidden=false
-   $('ctSteps').innerHTML=steps.map((name,i)=>'<button data-ct-step="'+i+'">'+name+'</button>').join('')
+   $('ctSteps').innerHTML=steps.map((name,i)=>'<button data-ct-step="'+i+'" '+(blocked&&i>2?'disabled':'')+'>'+(blocked&&i===2?'核对选区':name)+'</button>').join('')
    for(const el of $('ctSteps').children)el.onclick=()=>go(+el.dataset.ctStep)
    if(!automatic)go(2)
  }
@@ -367,7 +390,6 @@ export function createCT(rendering){
    (removal?'':'<p>负值表示反向移动。'+(automatic?'':'可在完成步骤中手动选取两处固定点。')+'</p>')+
    '<div class="ctRow">'+button('ctZero','移动复位')+(removal||automatic?'':button('ctPlate',placing?'取消选点':'添加固定示意'))+'</div>'
   function changed(){
-   combined=false
    if(automatic)plates=scene.fix(regions,offsets)
    display()
   }
@@ -393,6 +415,7 @@ export function createCT(rendering){
   }
  }
  function go(next,auto=false){
+  if(blocked&&next>2)return
   if(!auto)stop()
   stage=next
   placing=false
@@ -405,6 +428,10 @@ export function createCT(rendering){
    scene.frame(procedure,stage,auto)
    const titles=['观察术前骨骼','定位演示区域','分离骨段','移动骨段',procedure==='angle'?'观察切除后轮廓':plates?'固定示意':'观察骨段位置']
    const notes=[lesson.intro,'根据骨面轮廓估算演示范围。橙色区域对应当前骨段。','亮色边线标出分离边界。旋转模型可观察截面。',procedure==='angle'?'示意骨块向外移出，原位置可用术前轮廓对照。':'观察骨段相对原位置的移动。青色轮廓可随时开启。',procedure==='angle'?'切除区已隐藏，观察下颌下缘的变化。':plates?'固定件根据可见骨面生成，位置仅供教学。':'观察移动后的骨面与邻近结构。']
+   if(blocked&&stage===2){
+    titles[stage]='核对选区'
+    notes[stage]='检测到骨面重叠。彩色区域为待核对的教学选区，已停止生成移动结果。'
+   }
    $('ctLesson').innerHTML='<div class="ctProgress">'+steps.map((_,i)=>'<i class="'+(i<=stage?'lit':'')+'"></i>').join('')+'</div><h3>'+titles[stage]+'</h3><p>'+notes[stage]+'</p>'
    highlight()
   }
@@ -413,7 +440,7 @@ export function createCT(rendering){
    status('核对选区，修改后请重新生成骨段')
   }else if(stage>=3)motion()
   $('ctPrev').disabled=stage===0
-  $('ctNext').disabled=stage===4
+  $('ctNext').disabled=stage===(blocked?2:4)
   $('ctGhost').disabled=stage<3
   for(const el of $('ctSteps').children)el.setAttribute('aria-pressed',+el.dataset.ctStep===stage)
   if(automatic&&auto&&stage>=3){
@@ -434,15 +461,16 @@ export function createCT(rendering){
  }
  function display(){
   const removal=procedure==='angle'
-  const merged=automatic&&combined&&stage===4
-  scene.display(stage,offsets,ghost,anchors,removal,merged)
+  scene.display(stage,offsets,ghost,anchors,removal)
   $('ctMeasure').textContent=stage<2?'':regions.map((r,i)=>r.name+' · '+fmt(counts[i]*gridStep**3/1000)+' cm³').join('\n')
   if(stage===1&&!automatic)return
   if(stage===1){status('自动估算的演示区域 · 请查看橙色选区');return}
-  const intersect=stage>=3&&!merged&&!(stage===4&&removal)&&scene.collision()
+  const intersect=stage>=3&&!(stage===4&&removal)&&scene.collision()
   const hint=stage===2?'下一步可设置移动方向和距离':stage===3?'调整距离后可播放完整过程':stage===4&&removal?'显示切除后骨骼':stage===4?'固定位置仅作示意':'请对照原始切片核对骨段'
   if(automatic){
-   status(steps[stage]+' · 自动估算的教学演示'+(merged?' · 重叠区域合并显示外轮廓':intersect?' · 骨面相交，仅展示移动方向':''),intersect)
+   if(blocked&&stage===2){
+    status('预计骨段与邻近骨面重叠，已停止移动和完成演示。当前仅显示待核对选区。',true)
+   }else status(steps[stage]+' · 自动估算的教学演示'+(intersect?' · 骨面相交，仅展示移动方向':''),intersect)
   }else status(intersect?'骨面相交，请核对移动量和选区':steps[stage]+' · '+hint,intersect)
  }
  $('ctPrev').onclick=()=>go(stage-1)
@@ -456,7 +484,7 @@ export function createCT(rendering){
   if(timer){stop();display();return}
   go(0)
   $('ctPlay').textContent='暂停'
-  timer=setInterval(()=>{go(stage+1,true);if(stage===4)stop()},2300)
+  timer=setInterval(()=>{go(stage+1,true);if(stage===(blocked?2:4))stop()},2300)
  }
  dialog.addEventListener('input',e=>{
   const input=e.target
