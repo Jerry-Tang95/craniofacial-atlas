@@ -1,5 +1,4 @@
 import * as T from 'three'
-import {portraitMaterial,shapePortrait} from './portrait.js'
 const scenarios=[
  ['高颧骨与外扩颧弓','正面观察面中部宽度，转到斜侧面看颧骨的突出程度。',[100,0,0,0],0],
  ['宽下颌角','从正面看下脸宽度，转到侧面观察下颌角与下颌下缘。',[0,100,0,0],0],
@@ -21,29 +20,59 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  scene.add(root)
  const heads=[new T.Group(),new T.Group()]
  heads.forEach(m=>root.add(m))
- const skinMat=portraitMaterial(dirty)
+ const skinMat=new T.MeshStandardMaterial({color:0xf0b89a,roughness:.79,side:T.DoubleSide,vertexColors:true})
+ skinMat.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 skinPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n skinPos=position;')
+  shader.fragmentShader='varying vec3 skinPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   float grain=fract(sin(dot(floor(skinPos*2.6),vec3(12.9898,78.233,34.975)))*43758.5453);
+   diffuseColor.rgb*=.97+.05*grain;
+   float edge=smoothstep(-34.,-15.,skinPos.y);
+   diffuseColor.rgb*=.38+edge*.62;`)
+ }
+ const colors={2812:0x39271f,2813:0x302925,2814:0xb65c58,1289:0xf6eee7,1297:0x4c3020,1340:0xf6eee7,1348:0x4c3020,1317:0xf9f5ee,1368:0xf9f5ee}
  const nodes=[]
  const parameters=['颧骨外扩','下颌角外扩','上颌前后','下颌前后','前牙垂直重叠','下巴前后','下巴长度']
  for(const id of Object.keys(byId)){
   if(!/^\d+$/.test(id))continue
   const ref=byId[id],skin=skinIds.includes(id)
-  if(skin&&!['2810','2813','2814','1289','1340'].includes(id))continue
-  const mat=skin?skinMat:ref.material.clone()
+  const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):ref.material.clone()
   if(!skin){mat.onBeforeCompile=ref.material.onBeforeCompile;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
+  if(id==='1289'||id==='1340'){
+   mat.roughness=.22
+   mat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 eyePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n eyePos=position;')
+    shader.fragmentShader='varying vec3 eyePos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 p=vec2(eyePos.x-(eyePos.x>0.?29.8:-31.1),eyePos.y-95.8);
+    float r=length(p);
+    float fiber=.5+.5*sin(atan(p.x,p.y)*45.+r*1.7);
+    vec3 iris=mix(vec3(.035,.015,.008),vec3(.145,.063,.025),fiber*.65+.25);
+    iris=mix(iris,vec3(.012,.008,.006),smoothstep(4.65,5.6,r));
+    iris=mix(vec3(.004,.003,.002),iris,smoothstep(2.2,2.8,r));
+    diffuseColor.rgb=mix(iris,diffuseColor.rgb,smoothstep(5.5,5.9,r));
+    diffuseColor.rgb+=vec3(.75)*(1.-smoothstep(.5,.95,length(p-vec2(-1.65,1.8))));`)
+   }
+  }
   const items=heads.map(head=>{
    const geo=ref.geometry.clone()
-   if(skin)shapePortrait(geo,id)
    const mesh=new T.Mesh(geo,mat)
    head.add(mesh)
    return mesh
   })
-  const point=skin?items[0].geometry.attributes.rest:ref.geometry.attributes.position
+  const point=ref.geometry.attributes.position
    const weights=new Float32Array(point.count*5)
   const tint=new Float32Array(point.count*3)
   for(let i=0;i<point.count;i++){
    const x=Math.abs(point.getX(i)),y=point.getY(i),z=point.getZ(i)
    weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),ramp(x,16,59)*gauss(y-20,33)*ramp(z,-15,33),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*5)
-   if(id==='2810')tint.set([1,1,1],i*3)
+   if(id==='2810'){
+    const blush=gauss(x-43,18)*gauss(y-73,14)*ramp(z,30,57)
+    const shadow=gauss(y-98,11)*gauss(x-31,18)*ramp(z,31,57)
+    const nostril=gauss(x-11,4)*gauss(y-56,3)*ramp(z,84,92)
+    const beard=gauss(y-8,31)*ramp(z,24,55)
+    const temple=gauss(x-62,15)*gauss(y-96,34)
+    const v=1-shadow*.39-nostril*.72-beard*.16-temple*.10
+    tint.set([v,v-blush*.21,v-blush*.17],i*3)
+   }
   }
   if(id==='2810')items.forEach(m=>m.geometry.setAttribute('color',new T.BufferAttribute(tint.slice(),3)))
   nodes.push({id,items,ref,weights,skin})
@@ -130,7 +159,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     if(!mesh.visible&&!['2810','2814','1258','1265'].includes(id))continue
     if(!side&&mesh.userData.shape===shape)continue
     mesh.userData.shape=shape
-    const g=mesh.geometry,buf=g.attributes.position,base=skin?g.attributes.rest:ref.geometry.attributes.position
+    const g=mesh.geometry,buf=g.attributes.position,base=ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,b=values[1]*.14,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
@@ -145,6 +174,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       dx=Math.sign(x)*(a*weights[w]+b*weights[w+1])*r
       dz=(a*.48*weights[w]+c*weights[w+2]+d*weights[w+3])*r
       dy=-e*weights[w+4]*r
+      if(id==='1289'||id==='1340')dz+=.65
       if(side&&(id==='2810'||id==='2814')){
        const depth=id==='2810'?mask[i]:lipMask[i]
        if(depth){
@@ -386,8 +416,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const w=canvas.clientWidth,h=canvas.clientHeight
   const vert=mobile()&&w/h<.85
   const span=vert?camera.top-camera.bottom:camera.right-camera.left
-  const sideView=Math.abs(camera.position.x-orbit.target.x)/camera.position.distanceTo(orbit.target)
-  const scale=display===2?2.45:vert?.98:display===0?1-.16*ramp(sideView,.63,1):1
+  const scale=display===2?2.45:vert?1.04:1
   const offset=new T.Vector3(vert?0:1,vert?-1:0,0).applyQuaternion(camera.quaternion).multiplyScalar(span*.245/camera.zoom)
   const focusChin=preset===7&&display===1
   const center=new T.Vector3(0,display===2?33:focusChin?24:100,display===2?48:focusChin?40:0)
@@ -398,7 +427,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    if(focusChin)head.position.add(new T.Vector3(0,76,-40))
   })
   if(display===2)heads.forEach(h=>h.position.add(new T.Vector3(0,67,-48)))
-  if(vert)heads.forEach(h=>h.position.y+=display===0?42:28)
+  if(vert)heads.forEach(h=>h.position.y+=28)
   const label=$('compareLabels')
   label.classList.toggle('vertical',vert)
   label.style.left=canvas.offsetLeft+'px'
