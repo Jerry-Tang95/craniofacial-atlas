@@ -130,6 +130,8 @@ for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(mo
  m.userData.separate=key==='skull'?vec(center.x*.65,Math.max(12,(center.y-98)*.8),center.z*.55):key==='face'?vec(side*35,3,36):key==='upper'?vec(side*18,-16,26):key==='lower'?vec(0,-56,6):vec(center.x*.75,group==='up'?-28:-44,group==='up'?54:42)
  if(id==='3395')m.userData.separate.x=0
 }
+// The two mental foramina are offset on the reference mandible (3289).
+const mentalExit={1:[21.62,14.28,57.12],'-1':[-22.95,14.28,57.1]}
 for(const s of [-1,1]){
  function branch(kind,r,points){
   const curve=new T.CatmullRomCurve3(points.map(([x,y,z])=>vec(x*s,y,z)))
@@ -140,10 +142,13 @@ for(const s of [-1,1]){
   m.renderOrder=4
  }
  branch('nerve',1.12,[[22,105,1],[24,88,3],[31,69,10],[35,53,14],[37,43,17],[37,34,19],[35,26,23],[31,19,30],[26,14,39],[21,11,48],[18,9,54]])
- branch('mental',.97,[[18,9,54],[20,10,56],[23,12,58],[26,14,60],[27,18,63],[24,25,69]])
- branch('mental',.56,[[23,12,58],[25,10,62],[24,6,67],[20,4,72]])
- branch('mental',.48,[[26,14,60],[28,20,62],[28,26,65]])
- branch('mental',.53,[[27,18,63],[22,22,69],[15,25,76],[8,26,80]])
+ const [exitX,exitY,exitZ]=mentalExit[s]
+ const x=s*exitX
+ const outlet=[x+2,15.2,59.2],lip=[x+4,17.4,62.5]
+ branch('mental',.97,[[18,9,54],[x-1.5,13.6,55.6],[x,exitY,exitZ],outlet,lip,[x+1,24,69]])
+ branch('mental',.56,[outlet,[x+3,10,62],[24,6,67],[20,4,72]])
+ branch('mental',.48,[lip,[28,20,63],[28,26,65]])
+ branch('mental',.53,[lip,[22,22,69],[15,25,76],[8,26,80]])
  branch('nerve',.6,[[18,9,54],[14,8,59],[8,6,64],[3,5,66]])
  branch('lingual',.95,[[24,88,3],[28,69,14],[30,52,22],[28,40,29],[25,32,35],[19,26,42],[14,23,52],[10,23,58]])
  branch('lingual',.47,[[19,26,42],[12,24,41],[7,26,45]])
@@ -234,7 +239,7 @@ function orient(view=-1,focus=selected){
   target=vec(0,12,65)
   zoom=2.7
  }else if(focus==='angle'||focus==='joint'||focus==='mental'){
-  target=focus==='angle'?vec(36,26,15):focus==='joint'?vec(45,77,2):vec(23,14,57)
+  target=focus==='angle'?vec(36,26,15):focus==='joint'?vec(45,77,2):vec(...mentalExit[1])
   zoom=2.5
   if(view<0)dir.set(1,.1,.38).normalize()
  }
@@ -638,7 +643,9 @@ function pins(){
  if(mode&&proc===4)items.splice(0,items.length,['face','颧骨体',[side*51,76,43],-1],['arch','颧弓',[side*61,81,16],1])
  if(mode&&proc===5){
   items.splice(0,items.length,['chin','颏部',[0,3,70],-1],['teeth','下前牙',[side*6,26,76],1])
-  if(shown('nerve'))items.push(['mental','颏神经',[side*24,14,60],1])
+  if(shown('nerve'))items.push(['mental','颏神经',mentalExit[side],1])
+ }else if(!mode&&selected==='mental'&&shown('nerve')){
+  items.splice(0,items.length,['mental','颏神经',mentalExit[side],1])
  }else if(shown('nerve'))items.push(['nerve','下牙槽神经',[side*35,36,19],1],['infra','眶下神经',[side*26,83,66],-1])
  const placed=[]
  box.innerHTML=''
