@@ -169,6 +169,7 @@ export function createScene(extent,locate){
   ray.setFromCamera({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height},camera)
   const hit=ray.intersectObjects(original?.visible?[original]:meshes.filter(o=>o.visible),false)[0]
   if(hit)locate(root.worldToLocal(hit.point).toArray(),Math.max(0,meshes.indexOf(hit.object)))
+  else locate(null)
  }
  return {view,load,cursor,display,collision,dispose(){
   disposed=true

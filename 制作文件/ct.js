@@ -146,15 +146,20 @@ export function createCT(){
     region.placed=true
     region.edits=[]
     editMode=null
-    const pending=regions.find(part=>!part.placed)
-    status(pending?'请继续定位'+pending.name:'请核对橙色选区和截骨面')
+   const pending=regions.find(part=>!part.placed)
+   status(pending?'还需定位'+pending.name+'。点击右侧「定位'+pending.name+'」继续。':'定位已完成，请核对橙色选区和截骨面后勾选确认框')
    }
    else region.edits.push({center:point.slice(),radius,add:editMode==='add'})
    editor()
+   if(regions.every(part=>part.placed))$('ctCheck').parentElement.scrollIntoView({block:'nearest'})
   }
   redraw()
  }
  function hit(point,index){
+  if(!point){
+   if(editMode==='center')status('未点中骨面，请点击'+regions[active].name+'的骨面或切片中的青色区域',true)
+   return
+  }
   if(placing){
    const pair=anchors[active]
    const target=pair.length===0?0:active+1
@@ -223,14 +228,16 @@ export function createCT(){
    editMode='center'
    editor()
    redraw()
-   status('在切片上点击'+regions[0].name+'中心，调整橙色选区')
+   status('点击三维骨面或切片，定位'+regions[0].name+'中心')
   }
   redraw()
  }
  function editor(){
   const r=regions[active]
   const limit=Math.max(20,Math.ceil(2*Math.max(...space.extent)))
-  const ready=regions.every(part=>part.placed)
+  const pending=regions.findIndex(part=>!part.placed)
+  const ready=pending===-1
+  const verified=$('ctCheck')?.checked&&$('ctPlayback').hidden===false
   $('ctEditor').innerHTML='<div class="ctRow">'+button('ctPick','定位中心')+button('ctUse','使用十字点')+'</div>'+
    slider('width','左右宽度',2,limit,r.width)+slider('depth','前后深度',2,limit,r.depth)+slider('height','上下高度',2,limit,r.height)+
    slider('offset','截骨高度',-r.height/2,r.height/2,r.offset,.5)+slider('slopeX','左右倾斜',-1.5,1.5,r.slopeX,.05,'')+
@@ -240,6 +247,8 @@ export function createCT(){
    slider('ctRadius','修正半径',1,15,radius)+
    '<div class="ctRow">'+button('ctRemove','擦除')+button('ctAdd','恢复')+button('ctUndo','撤销 '+r.edits.length)+'</div>'+
    '<p>橙色区域随骨段移动。请逐层核对选区，避开不应移动的牙列及其他结构。</p>'+
+   (ready?'':'<p id="ctMissing" role="status">勾选前请先定位'+regions.filter(part=>!part.placed).map(part=>part.name).join('、')+'。</p>'+
+    button('ctPending','定位'+regions[pending].name))+
    '<label><input type="checkbox" id="ctCheck">已人工核对所有骨段及截骨范围</label>'+button('ctCut','生成骨段',true)
   $('ctPick').onclick=()=>setEdit('center')
   $('ctUse').onclick=()=>{editMode='center';locate(cursor,true)}
@@ -248,8 +257,19 @@ export function createCT(){
   $('ctUndo').disabled=!r.edits.length
   $('ctUndo').onclick=()=>{r.edits.pop();editor();redraw()}
   $('ctCheck').disabled=!ready
-  if(!ready)$('ctCheck').parentElement.title='请先定位每个骨段'
-  $('ctCut').disabled=true
+  if(!ready){
+   $('ctCheck').setAttribute('aria-describedby','ctMissing')
+   $('ctPending').onclick=()=>{
+    if(pending!==active)dialog.querySelector('[data-ct-part="'+pending+'"]').click()
+    editMode='center'
+    highlight()
+    status('请点击三维骨面或切片，定位'+regions[active].name+'中心')
+    $('ctParts').scrollIntoView({block:'nearest'})
+    if(innerWidth<=720)$('ctStage').scrollIntoView({block:'start'})
+   }
+  }
+  $('ctCheck').checked=ready&&!!verified
+  $('ctCut').disabled=!$('ctCheck').checked
   $('ctCheck').onchange=()=>$('ctCut').disabled=!$('ctCheck').checked
   $('ctCut').onclick=cut
   $('ctAbove').onchange=()=>{r.above=$('ctAbove').checked;invalidate()}
@@ -259,19 +279,22 @@ export function createCT(){
  function setEdit(mode){
   editMode=editMode===mode?null:mode
   highlight()
-  status(editMode==='center'?'点击切片定位骨段中心':editMode?'点击切片，局部修正选区':'点击切片查看当前位置')
+  status(editMode==='center'?'点击三维骨面或切片，定位'+regions[active].name+'中心':editMode?'点击切片，局部修正选区':'点击切片查看当前位置')
  }
  function highlight(){
   for(const item of dialog.querySelectorAll('[data-ct-part]')){
    const i=+item.dataset.ctPart
    item.setAttribute('aria-pressed',i===active)
-   item.textContent=regions[i].name+(regions[i].placed?' ✓':'')
+   item.textContent=regions[i].name+(regions[i].placed?' ✓':' · 待定位')
    item.onclick=()=>{
     active=i
     placing=false
     editMode=stage===1&&!regions[i].placed?'center':null
     cursor=regions[i].center.slice()
-    if(stage===1)editor()
+    if(stage===1){
+     editor()
+     if(editMode)status('请点击三维骨面或切片，定位'+regions[i].name+'中心')
+    }
     else{motion();highlight()}
     redraw()
    }
