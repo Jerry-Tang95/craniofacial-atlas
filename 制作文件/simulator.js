@@ -1,7 +1,7 @@
 import * as T from 'three'
 const scenarios=[
  ['高颧骨与外扩颧弓','正面观察面中部宽度，转到斜侧面看颧骨的突出程度。',[100,0,0,0],0],
- ['宽下颌角','侧面看后下缘截骨，正面看外侧骨面磨削。切换骨骼层可对照切除的骨块。',[0,100,0,0],0],
+ ['宽下颌角','侧面看弧形截骨，正面看下颌角宽度。切换骨骼层可对照切除的骨块。',[0,100,0,0],0],
  ['双颌前突','上下牙列同时向前，上下唇随之突出。侧面更容易观察。',[0,0,95,90],1],
  ['地包天 · 反咬合','下前牙位于上前牙前方。下颌前突或上颌发育不足都可能出现这种关系。',[0,0,-30,100],1],
  ['上牙前突 · 覆盖增大','上前牙在水平方向上明显领先下前牙。上颌前突或下颌后缩均可影响覆盖。',[0,0,100,-38],1],
@@ -14,77 +14,52 @@ const reference=50
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const gauss=(v,w)=>Math.exp(-v*v/w/w)
 const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
-// The preoperative flare is shared by the retained jaw and both excised pieces.
-// Grinding tapers towards the inner wall, teeth and condyle.
-function angleOffset(x,y,z,width,progress){
- const a=Math.abs(x)
- const region=ramp(y,5,19)*(1-ramp(y,28,60))*(1-ramp(z,18,46))*ramp(z,-12,2)
- const flare=10*ramp(a,19,38)
- const grind=9*ramp(a,26,45)
- return Math.sign(x)*width*region*(flare-progress*grind)
+// All three pieces share the same reference shape. The width control only
+// adjusts the preoperative flare and is independent of the amount removed.
+function angleOffset(x,y,z,width){
+ const region=ramp(y,5,20)*(1-ramp(y,30,60))*(1-ramp(z,18,45))*ramp(z,-12,2)
+ return Math.sign(x)*4*(width-1)*ramp(Math.abs(x),20,41)*region
 }
 
-// Follow the lower border with a softer, wider transition across the cheek and neck.
 function angleSkin(x,y,z,width,progress){
  const a=Math.abs(x)
  const cheek=ramp(a,22,48)*gauss(y-24,26)*ramp(z,-15,8)*(1-ramp(z,32,64))
  const rim=ramp(a,18,40)*ramp(z,-9,12)*(1-ramp(z,21,55))*gauss(y-16,21)
- return [Math.sign(x)*width*(12*cheek-progress*(12*cheek+6*rim)),width*progress*rim]
+ return [Math.sign(x)*width*(5*cheek-progress*(2*cheek+3*rim)),width*progress*rim]
 }
 
-// Blend the two ends of the cut into the ramus and the mandibular body.
-// Use distances in model space so the curve does not depend on triangulation.
-function roundedBorder(geometry,level){
- const {position}=geometry.attributes
- const rounded=position.clone()
- const neighbors=Array.from({length:position.count},()=>new Set())
- const index=geometry.index.array
- for(let i=0;i<index.length;i+=3){
-  const a=index[i],b=index[i+1],c=index[i+2]
-  neighbors[a].add(b).add(c)
-  neighbors[b].add(c).add(a)
-  neighbors[c].add(a).add(b)
+// Derive the polishing band from the actual cut surface. The shared boundary
+// stays fixed so that the original pieces can be shown in their exact positions.
+function polishBand(source,pieces){
+ const pos=source.attributes.position
+ const weights=new Float32Array(pos.count)
+ const edge=pieces.flatMap(({base})=>{
+  const p=base.attributes.position
+  return Array.from({length:p.count},(_,i)=>new T.Vector3().fromBufferAttribute(p,i))
+ })
+ const point=new T.Vector3()
+ for(let i=0;i<pos.count;i++){
+  point.fromBufferAttribute(pos,i)
+  if(Math.abs(point.x)<30||point.y>50||point.z>40)continue
+  let nearest=Infinity
+  for(const vertex of edge)nearest=Math.min(nearest,point.distanceToSquared(vertex))
+  const distance=Math.sqrt(nearest)
+  weights[i]=ramp(distance,0,1.5)*(1-ramp(distance,2,5))*ramp(Math.abs(point.x),30,43)
  }
- const edge=[]
- const d=30+level
- const front=d/1.12
- for(let i=0;i<position.count;i++){
-  const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
-  const a=Math.abs(x)
-  if(a<18||z>50||y>55)continue
-  const rear=(1-ramp(z,-1,18))*(1-ramp(y,d,d+18))
-  const join=gauss(z-front,10)*gauss(y-12,10)
-  const border=Math.min(d-.54*z,d+12-1.12*z)
-  const weight=ramp(a,19,25)*(1-ramp(y,42,54))*(1-ramp(z,38,48))*(1-ramp(y-border,8,17))
-  if(weight)edge.push({i,weight,adjacent:neighbors[i]})
-  const rim=(1-ramp(y-border,0,9))*ramp(z,-6,1)*(1-ramp(z,front-5,front+7))
-  const outer=ramp(a,33,45)*rim
-  const dx=-Math.sign(x)*outer*1.2
-  const dz=rear*5.6+join*.5
-  // Fair the junction of the two cutting planes into a single lower border.
-  const curve=d+5.4-.82*(z+dz)
-  const lift=Math.max(0,curve-border)*ramp(z,3,11)*(1-ramp(z,front-2,front+9))
-  const dy=rear*3.4+Math.max(lift*(1-ramp(y-border,0,10)),join*2.8)+outer*.65
-  rounded.setXYZ(i,x+dx,y+dy,z+dz)
- }
- return {rounded,edge,scratch:position.clone()}
+ return weights
 }
 
-// Relax the deformed surface, including the narrow triangles at the cut seam.
-// Read each pass from the same snapshot to keep the result independent of vertex order.
-function smoothBorder(cut,position,progress){
- const strength=.24*ramp(progress,0,.22)
- const average=new T.Vector3(),point=new T.Vector3()
- for(let pass=0;pass<2;pass++){
-  cut.scratch.array.set(position.array)
-  for(const {i,weight,adjacent} of cut.edge){
-   average.set(0,0,0)
-   for(const j of adjacent)average.add(point.fromBufferAttribute(cut.scratch,j))
-   average.divideScalar(adjacent.size)
-   point.fromBufferAttribute(cut.scratch,i).lerp(average,weight*strength)
-   position.setXYZ(i,point.x,point.y,point.z)
-  }
+function volume(geometry){
+ const pos=geometry.attributes.position,indices=geometry.index.array
+ const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
+ let total=0
+ for(let i=0;i<indices.length;i+=3){
+  a.fromBufferAttribute(pos,indices[i])
+  b.fromBufferAttribute(pos,indices[i+1])
+  c.fromBufferAttribute(pos,indices[i+2])
+  total+=a.dot(b.cross(c))
  }
+ return Math.abs(total)/6000
 }
 // Local ear coordinates run towards the nose (u) and upwards (v).
 // The outer rim, inner folds and concha share a single continuous surface.
@@ -271,19 +246,20 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
  let showGum=false,showCut=false
  const jaw=nodes.find(n=>n.id==='3289')
- const intact=jaw.items[1].geometry
+ const intact=jaw.items.map(item=>item.geometry)
+ const wide=byId.simangle_0.geometry
+ const wideItems=jaw.items.map(()=>wide.clone())
  const intactMaterial=jaw.items[1].material
  const cutMaterial=intactMaterial.clone()
  cutMaterial.onBeforeCompile=intactMaterial.onBeforeCompile
  cutMaterial.vertexColors=false
  const cuts=new Map()
  const removed=new T.MeshStandardMaterial({color:0xff9854,roughness:.75})
- // Reuse the closed, capped meshes from the surgical demonstration. Only the
- // simulator clones are deformed, so switching back keeps the original models.
+ // Keep the retained and removed meshes from the same Boolean partition.
  function angleCut(level){
   if(!level)return null
   if(!cuts.has(level)){
-   const key='angle_'+level
+   const key='simangle_'+level
    const source=byId[key].geometry
    const pieces=[-1,1].map(side=>{
     const base=byId[key+'_'+side].geometry
@@ -291,15 +267,20 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     heads[1].add(mesh)
     return {mesh,base}
    })
-   cuts.set(level,{source,geometry:source.clone(),...roundedBorder(source,level),pieces})
+   const polish=polishBand(source,pieces)
+   const removedVolume=pieces.reduce((sum,piece)=>sum+volume(piece.base),0)
+   cuts.set(level,{source,geometry:source.clone(),polish,pieces,removedVolume})
   }
   return cuts.get(level)
  }
  function updateAngle(width,progress){
   const level=Math.round(8*width*progress*(2-progress))
   const cut=angleCut(level)
-  jaw.items[1].geometry=cut?cut.geometry:intact
-  jaw.items[1].material=cut?cutMaterial:intactMaterial
+  for(let side=0;side<2;side++){
+   const item=jaw.items[side]
+   item.geometry=side&&cut?cut.geometry:width?wideItems[side]:intact[side]
+   item.material=width?cutMaterial:intactMaterial
+  }
   for(const entry of cuts.values()){
    for(const {mesh,base} of entry.pieces){
     mesh.visible=entry===cut&&display===1&&showCut
@@ -308,7 +289,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     const p=base.attributes.position,out=mesh.geometry.attributes.position
     for(let i=0;i<p.count;i++){
      const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-     out.setXYZ(i,x+angleOffset(x,y,z,width,0),y,z)
+     out.setXYZ(i,x+angleOffset(x,y,z,width),y,z)
     }
     out.needsUpdate=true
     mesh.geometry.computeVertexNormals()
@@ -353,9 +334,17 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   if($('clearBrush'))$('clearBrush').disabled=!depth
   dirty()
  }
- function measure(){
+ function measure(cut){
   const output=$('measure')
   if(!output)return
+  if(preset===1&&display===1){
+   const before=volume(jaw.items[0].geometry),after=volume(jaw.items[1].geometry)
+   const removed=cut?cut.removedVolume:0
+   const finish=Math.max(0,before-after-removed)
+   const line=(label,value)=>'<div>'+label+'<b>'+value.toFixed(2)+' cm³</b></div>'
+   output.innerHTML='<span>参考模型 · 下颌骨体积</span>'+line('术前',before)+line('术后保留',after)+line('双侧切除骨块',removed)+line('局部修边',finish)
+   return
+  }
   const row=(name,vals)=>'<div>'+name+'<b>'+vals[0].toFixed(1)+' → '+vals[1].toFixed(1)+' mm</b></div>'
   const widths=(y0,y1)=>skin.items.map(mesh=>{
    const p=mesh.geometry.attributes.position
@@ -412,11 +401,10 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     mesh.userData.shape=shape
     const g=mesh.geometry,buf=g.attributes.position
     const cutJaw=id==='3289'&&side&&cut
-    const base=cutJaw?cut.source.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
+    const base=cutJaw?cut.source.attributes.position:id==='3289'&&width?wide.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const progress=side?amount/100:0
-    const blend=cutJaw?ramp(progress,0,.5):0
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
     const chinForward=(values[5]||0)*.085*ratio
     const chinLength=(values[6]||0)*.065*ratio
@@ -432,8 +420,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       if(id==='2810'&&width){
        const [lateral,rim]=angleSkin(x,y,z,width,progress)
        dx+=lateral
-       dy+=rim*10
-       dz+=rim*5
+       dy+=rim*4
+       dz+=rim*1.5
       }
       if(id==='1289'||id==='1340')dz+=.65
       if(id==='2810'&&z>72&&y>25&&y<45){
@@ -452,7 +440,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      }else{
       const up=ref.userData.group==='up'
       if(key==='lower'||!up&&isDental){
-       if(id==='3289'&&width)dx=angleOffset(x,y,z,width,progress)
+       if(id==='3289'&&width)dx=angleOffset(x,y,z,width)
        dz=d*ramp(z,-8,36)*ratio
        dy=(!up&&isDental?e*.32:0)*ratio-contactRelief*(isDental?1:ramp(z,8,45))
       }
@@ -470,21 +458,17 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       dz+=chinForward*factor
       dy-=chinLength*factor
      }
-     if(cutJaw){
-      dx+=(cut.rounded.getX(i)-x)*blend
-      dy+=(cut.rounded.getY(i)-y)*blend
-      dz+=(cut.rounded.getZ(i)-z)*blend
-     }
+     if(cutJaw)dx-=Math.sign(x)*.25*progress*cut.polish[i]
      buf.setXYZ(i,x+dx,y+dy,z+dz)
     }
-    if(cutJaw)smoothBorder(cut,buf,progress)
     buf.needsUpdate=true
-    g.computeVertexNormals()
+    // Preserve angle-weighted normals at the thin triangles bordering the cut.
+    if(id!=='3289'||width!==1)g.computeVertexNormals()
     g.computeBoundingSphere()
     g.computeBoundingBox()
    }
   }
-  measure()
+  measure(cut)
   dirty()
  }
  function paint(on){
@@ -524,7 +508,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    $('brush').parentElement.hidden=true
    $('brushTip').hidden=true
    $('brushResult').hidden=true
-   $('measure').insertAdjacentHTML('afterend','<div class="row"><button id="showCut" aria-pressed="false">显示切除骨块</button></div><div class="simnote">截骨范围 <b id="cutRange"></b>，外侧磨削随进度连续变化。</div>')
+   $('measure').insertAdjacentHTML('afterend','<div class="row"><button id="showCut" aria-pressed="false">显示切除骨块</button></div><div class="simnote">截骨范围 <b id="cutRange"></b> · 橙色为切除骨块。磨削仅示意切缘修整。</div>')
   }
   measure()
   if(preset!==6){

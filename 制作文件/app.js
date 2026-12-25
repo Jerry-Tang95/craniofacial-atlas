@@ -116,6 +116,10 @@ for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(mo
   g.setAttribute('color',new T.BufferAttribute(colors,3))
  }
  g.computeBoundingBox()
+ if(id.startsWith('simangle_')){
+  byId[id]=new T.Mesh(g,mat.lower)
+  continue
+ }
  const m=add(new T.Mesh(g,mat[key]||mat.gum),key,id,group)
  if(caps){
   g.addGroup(0,g.index.count-caps,0)

@@ -113,6 +113,35 @@ for level in range(1,9):
   part,_=cut(piece,[s,0,0],0)
   store('angle_'+str(level)+'_'+str(s),out(part),planes)
  data['angle_'+str(level)].append(round(piece.volume()/1000,2))
+# The appearance simulator uses one widened reference jaw for all eight cuts.
+# Build the retained jaw and the two pieces from complementary Boolean volumes.
+def simulate_angle(source):
+ def smooth(t):
+  t=np.clip(t,0,1)
+  return t*t*(3-2*t)
+ wide=source.copy()
+ x,y,z=wide.vertices.T
+ region=smooth((y-5)/15)*(1-smooth((y-30)/30))*(1-smooth((z-18)/27))*smooth((z+12)/14)
+ wide.vertices[:,0]+=np.sign(x)*4*smooth((abs(x)-20)/21)*region
+ base=make(wide)
+ store('simangle_0',wide)
+ z=np.arange(-3.5,57,1.)
+ # A curved sagittal profile joins the posterior border and the lower body.
+ profile=-.54*z-.58*3.5*np.logaddexp(0,(z-20.7)/3.5)+2.5*np.logaddexp(0,-z/1.5)
+ for level in range(1,9):
+  outline=[[-z[-1],-30],[-z[0],-30]]+list(zip(-z,30+level+profile))
+  cutter=md.Manifold.extrude(md.CrossSection([outline]),140)
+  cutter=cutter.transform([[0,0,1,-70],[0,1,0,0],[-1,0,0,0]])
+  retained=base-cutter
+  pieces=(base^cutter).decompose()
+  assert len(pieces)==2 and len(retained.decompose())==1
+  assert abs(retained.volume()+sum(p.volume() for p in pieces)-base.volume())<.01
+  key='simangle_'+str(level)
+  store(key,out(retained))
+  for piece in pieces:
+   side=1 if piece.bounding_box()[0]>0 else -1
+   store(key+'_'+str(side),out(piece))
+simulate_angle(meshes['3289'])
 # Separate an outer ramus shell from the tooth-bearing segment.
 # The medial and lateral boundaries meet along the anterior ridge.
 planes=[]
