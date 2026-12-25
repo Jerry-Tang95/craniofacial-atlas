@@ -411,7 +411,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     const cutJaw=id==='3289'&&side&&cut
     const base=cutJaw?cut.source.attributes.position:id==='3289'&&width?wide.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
-    const a=values[0]*.13,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
+    const cheekScale=preset===0 && ratio>0 ? 0.85 : 1
+    const a=values[0]*.13*cheekScale,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const progress=side?amount/100:0
     const extra=angleExtra(progress)
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
