@@ -129,10 +129,21 @@ def simulate_angle(source):
  z=np.arange(-3.5,57,1.)
  # A curved sagittal profile joins the posterior border and the lower body.
  profile=-.54*z-.58*3.5*np.logaddexp(0,(z-20.7)/3.5)+2.5*np.logaddexp(0,-z/1.5)
+ # Round the two lateral corners where the cut turns into the mandibular body.
+ # The same cutter defines the retained jaw and the removed pieces.
+ def round_corner(vertices):
+  x,y,depth=vertices.T
+  outer=smooth((np.abs(x)-35)/12)
+  transition=np.exp(-((depth-18)/12)**2)
+  vertices[:,1]=y+5.2*strength*outer*transition
+  return vertices
  for level in range(1,13):
+  strength=smooth((level-6)/6)
   outline=[[-z[-1],-30],[-z[0],-30]]+list(zip(-z,30+level+profile))
-  cutter=md.Manifold.extrude(md.CrossSection([outline]),140)
+  cutter=md.Manifold.extrude(md.CrossSection([outline]),140,139 if strength else 0)
   cutter=cutter.transform([[0,0,1,-70],[0,1,0,0],[-1,0,0,0]])
+  if strength:
+   cutter=cutter.warp_batch(round_corner)
   retained=base-cutter
   pieces=(base^cutter).decompose()
   assert len(pieces)==2 and len(retained.decompose())==1
