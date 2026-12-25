@@ -49,12 +49,14 @@ function makeEar(side){
   const bowl=gauss(u-1,8.5)*gauss(v+2.3,10.5)
   const canal=gauss(u-5.4,3.2)*gauss(v+3.9,3.1)
   const groove=gauss(u+13,3)*gauss(v-5,14)
+  const hollow=gauss(u-2.7,6.6)*gauss(v+3,7.5)
+  const fossa=gauss(u+.3,4.4)*gauss(v-16,3.7)
   const lobe=gauss(v+22,6.8)
-  const relief=4.2*rim+3.4*fold+2.6*bridge+3.6*tragus+2.8*antiTragus
-               -3.2*bowl-1.6*canal-1.5*groove+1.6*lobe
-  const depth=out*6.4+relief*front*(1-.48*ramp(u,1,10))
+  const relief=4.2*rim+3.4*fold+2.6*bridge+4.2*tragus+2.8*antiTragus
+               -3.2*bowl-1.6*canal-2.6*groove+1.6*lobe
+  const depth=out*6.4+front*(relief*(1-.48*ramp(u,1,10))-3.6*hollow-2.8*canal-1.65*fossa)
   position.setXYZ(i,side*(x+depth)-.65,82+v,-10+u)
-  const light=1-front*(.34*bowl+.44*canal+.19*groove+.12*gauss(v-16,3)*gauss(u,5))
+  const light=1-front*(.22*bowl+.32*hollow+.36*canal+.32*groove+.26*fossa)
   colors.set([light,light*(.95-.12*bowl),light*(.93-.13*bowl)],i*3)
  }
  if(side<0){
@@ -168,6 +170,14 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    const x=Math.abs(point.getX(i)),y=point.getY(i),z=point.getZ(i)
    weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),ramp(x,16,59)*gauss(y-20,33)*ramp(z,-15,33),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*5)
    if(id==='2810'){
+    // Leave room behind the concha so the base head cannot fill the recess.
+    const recess=gauss(z+7.3,6.8)*gauss(y-79,8)*ramp(x,55,65)
+    if(recess>.001){
+     for(const item of items){
+      const pos=item.geometry.attributes.position
+      pos.setX(i,point.getX(i)-Math.sign(point.getX(i))*recess*5.8)
+     }
+    }
     const blush=gauss(x-43,18)*gauss(y-73,14)*ramp(z,30,57)
     const shadow=gauss(y-98,11)*gauss(x-31,18)*ramp(z,31,57)
     const nostril=gauss(x-11,4)*gauss(y-56,3)*ramp(z,84,92)
@@ -177,7 +187,10 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     tint.set([v,v-blush*.21,v-blush*.17],i*3)
    }
   }
-  if(id==='2810')items.forEach(m=>m.geometry.setAttribute('color',new T.BufferAttribute(tint.slice(),3)))
+  if(id==='2810')items.forEach(m=>{
+   m.geometry.setAttribute('color',new T.BufferAttribute(tint.slice(),3))
+   m.geometry.setAttribute('basePosition',m.geometry.attributes.position.clone())
+  })
   nodes.push({id,items,ref,weights,skin})
  }
  let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
@@ -266,7 +279,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     if(!mesh.visible&&!['2810','1258','1265'].includes(id))continue
     if(!side&&mesh.userData.shape===shape)continue
     mesh.userData.shape=shape
-    const g=mesh.geometry,buf=g.attributes.position,base=ref.geometry.attributes.position
+    const g=mesh.geometry,buf=g.attributes.position,base=g.attributes.basePosition||ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,b=values[1]*.14,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
