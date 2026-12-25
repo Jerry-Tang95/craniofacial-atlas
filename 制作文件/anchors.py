@@ -4,8 +4,11 @@ def mesh(data,id):
  return ts.Trimesh(np.frombuffer(base64.b64decode(v),'f').reshape(-1,3),np.frombuffer(base64.b64decode(f),'u2').reshape(-1,3),process=False)
 def targets(data):
  result={}
- def shoot(name,ids,points,direction):
-  m=ts.util.concatenate([mesh(data,k) for k in ids])
+ def shoot(name,ids,points,direction,shift=None):
+  direction=np.asarray(direction,dtype=float)
+  parts=[mesh(data,k) for k in ids]
+  if shift is not None:parts[1].apply_translation(shift)
+  m=ts.util.concatenate(parts)
   points=np.array(points,float)
   d=np.tile(direction,(len(points),1))
   pos,ray,faces=m.ray.intersects_location(points,d)
@@ -16,31 +19,39 @@ def targets(data):
     hits.append(None)
     continue
    j=indices[np.argmin(np.linalg.norm(pos[indices]-start,axis=1))]
+   assert (faces[j]<len(parts[0].faces))==(i<len(points)//2),(name,i)
    hits.append([pos[j].round(3).tolist(),m.face_normals[faces[j]].round(4).tolist()])
+  assert all(hits),name
   if all(hits):
    # Sample the intervening cortical surface for the connecting strip.
    guide=np.array([p[0] for p in hits])
    course=np.vstack([np.linspace(a,b,11)[:-1] for a,b in zip(guide,guide[1:])]+[guide[-1:]])
    rays=np.tile(direction,(len(course),1))
-   surface,idx,tri=m.ray.intersects_location(course-rays*8,rays)
+   surface,idx,tri=m.ray.intersects_location(course-rays*8,rays,multiple_hits=False)
    for i,point in enumerate(course):
     candidates=surface[idx==i]
     if len(candidates):
-     near=candidates[np.argmin(np.linalg.norm(candidates-point,axis=1))]
-     if np.linalg.norm(near-point)<3:
-      course[i]=near
+     delta=np.dot(candidates[0]-point,direction)
+     if -4<delta<.45:course[i]=candidates[0]
+   # Bridge a step instead of tracing down a cut wall.
+   for j in range(3):
+    for i in range(1,len(course)-1):
+     if i%10==0:continue
+     mid=(course[i-1]+course[i+1])*.5
+     course[i]+=direction*min(0,np.dot(mid-course[i],direction))
    result[name]={'hits':hits,'course':course.round(3).tolist()}
   print(name,[None if not p else np.round(p[0],1).tolist() for p in hits])
  for s in [1,-1]:
   for direction in [1,-1]:
-   locations=[19,25,36,41] if direction==1 else [17,23,33,37]
+   locations=[22,28,37,41] if direction==1 else [22,28,35,39]
    shoot('lower'+str(s)+'_'+str(direction),['ramus'+str(s),'post'+str(direction)],[[s*100,31,z] for z in locations],[-s,0,0])
   id='3269' if s==1 else '3375'
-  shoot('upper'+str(s)+'_15',['fixed'+id],[[s*x,y,100] for x,y in [(15,62),(15,67),(15,76),(13,81)]],[0,0,-1])
-  shoot('upper'+str(s)+'_30',['fixed'+id],[[s*100,y,45] for y in [62,67,76,81]],[-s,0,0])
+  shoot('upper'+str(s)+'_15',[id+'a',id+'b'],[[s*x,y,100] for x,y in [(15,76),(16.5,71),(16.5,64),(21,62.5)]],[0,0,-1],[0,0,2.4])
   id='3287' if s==1 else '3392'
-  for y in [75]:
-   shoot('cheek'+str(s)+'_'+str(y),['fixed'+id],[[s*x,y,100] for x in [36,40,47,51]],[0,0,-1])
+  shoot('upper'+str(s)+'_30',[id+'a',id+'b'],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(62,53)]],[-s,0,0],[0,0,2.4])
+  shoot('cheek'+str(s)+'_body',[id+'c','fixed'+id],[[s*x,y,100] for x,y in [(36,74),(40,74),(45,74),(49,74)]],[0,0,-1])
+  id='3281' if s==1 else '3386'
+  shoot('cheek'+str(s)+'_arch',[id+'c','fixed'+id],[[s*100,83,z] for z in [4,12]],[-s,0,0])
  for name,dy,dz in [('forward',.704,3.2),('back',-.616,-2.8),('short',1.35,0),('long',-1.5,0)]:
   segment=mesh(data,'chinshort' if name=='short' else 'chinsegment')
   segment.apply_translation([0,dy,dz])

@@ -67,18 +67,24 @@ for p in json.load(open('hi.json'))['parts']:
   print('skin',m.bounds,len(m.vertices))
  meshes[k]=m
  store(k,m)
- if k in ['3269','3375','3273','3379','3395']:
-  top,bottom=cut(make(m),[0,1,0],72)
-  store(k+'a',out(top),[([0,1,0],72)])
-  store(k+'b',out(bottom),[([0,1,0],72)])
+ if k in ['3269','3375','3273','3379','3395','3287','3392']:
+  plane=([0,1,0],67)
+  top,bottom=cut(make(m),*plane)
+  store(k+'a',out(top),[plane])
+  store(k+'b',out(bottom),[plane])
 for s,cheek,temple in [(1,'3287','3281'),(-1,'3392','3386')]:
- for k,planes in [(cheek,[([s,0,0],44),([0,-1,0],-91)]),(temple,[([s,0,0],54),([0,-1,0],-99),([0,0,1],9)])]:
+ for k,planes in [(cheek,[([s,0,0],44),([0,-1,0],-91)]),(temple,[([s,0,0],54),([0,-1,0],-90),([0,0,1],9)])]:
   original=make(meshes[k])
   segment=original
   for n,d in planes:
    segment,_=cut(segment,n,d)
-  store(k+'c',out(original-segment),planes)
+  if k==temple:
+   segment=max(segment.decompose(),key=lambda part:part.volume())
+  stationary=original-segment
+  store(k+'c',out(stationary),planes)
   store(k+'d',out(segment),planes)
+  moved=segment.translate([-s*3,0,0])-stationary
+  store('fixed'+k,max(out(moved).split(only_watertight=False),key=lambda part:part.volume))
   print(k,out(segment).bounds)
 jaw=make(meshes['3289'])
 # Educational chin segment. The sagittal motions follow the cut surface.
@@ -107,7 +113,8 @@ for level in range(1,9):
   part,_=cut(piece,[s,0,0],0)
   store('angle_'+str(level)+'_'+str(s),out(part),planes)
  data['angle_'+str(level)].append(round(piece.volume()/1000,2))
-# Split the buccal and lingual portions before the anterior vertical face.
+# Separate an outer ramus shell from the tooth-bearing segment.
+# The medial and lateral boundaries meet along the anterior ridge.
 planes=[]
 lowerjaw=None
 rami={}
@@ -116,14 +123,19 @@ for s in [-1,1]:
  d=34.2
  side,_=cut(jaw,[s,0,0],0)
  lateral,inner=cut(side,n,d)
- proximal,lower=cut(lateral,[0,0,-1],-31)
- high,base=cut(inner,[0,1,0],54)
- upper,rest=cut(high,[0,0,-1],-31)
+ outer_planes=[([0,0,-1],-34),([0,-.24,-1],-43.72)]
+ proximal=lateral
+ for plane in outer_planes:
+  proximal,_=cut(proximal,*plane)
+ high,base=cut(inner,[0,1,0],53)
+ high,_=cut(high,[0,0,-1],-31)
+ crown,_=cut(lateral,[0,1,0],53)
+ crown,_=cut(crown,[0,0,-1],-31)
  tail,base=cut(base,[0,0,-1],-6)
- proximal=proximal+upper+tail
- distal=base+lower+rest
+ proximal=proximal+high+tail+crown
+ distal=side-proximal
  lowerjaw=distal if lowerjaw is None else lowerjaw+distal
- planes.extend([(n,d),([0,0,1],31),([0,1,0],54),([0,0,1],6)])
+ planes.extend([(n,d),*outer_planes,([0,1,0],53),([0,0,1],6)])
  rami[s]=proximal
  store('ramus'+str(s),out(proximal),planes)
  print('ramus',s,out(proximal).bounds)
@@ -138,19 +150,9 @@ for sign in [1,-1]:
   moving=moving.warp(settle)
  fixed=rami[1]+rami[-1]
  # Trim the interfering portion on the inside of the split.
- moving=moving-fixed
+ moving=max((moving-fixed).decompose(),key=lambda part:part.volume())
  store('post'+str(sign),out(moving))
  print('split',sign,'contact', (moving+fixed).decompose().__len__(), 'parts')
-for k in ['3269','3375','3273','3379','3395','3287','3392','3281','3386']:
- m=meshes[k].copy()
- x,y,z=m.vertices.T
- if k in ['3269','3375','3273','3379','3395']:
-  move=np.clip((76-y)/8,0,1)
-  m.vertices[:,2]+=2.4*move
- else:
-  move=np.clip((np.abs(x)-42)/8,0,1)*np.clip((94-y)/7,0,1)*np.clip((z-6)/7,0,1)
-  m.vertices[:,0]-=np.sign(x)*3*move
- store('fixed'+k,m)
 Path('geometry.json').write_text(json.dumps(data))
 from anchors import targets
 targets(data)

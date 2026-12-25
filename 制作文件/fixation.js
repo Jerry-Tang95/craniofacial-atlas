@@ -9,8 +9,10 @@ export function buildPlates(scene,anchors){
   const chin=name.startsWith('chin_')
   group.userData={up:name.startsWith('upper'),cheek:name.startsWith('cheek'),direction:name.startsWith('lower')?Number(name.split('_')[1]):0}
   if(chin)group.userData.chin=name.split('_')[1]
+  group.userData.buttress=group.userData.up&&name.endsWith('_30')
   const normal=hits.map(([p,n])=>new T.Vector3(...n).normalize())
   const points=hits.map(([p],i)=>new T.Vector3(...p).addScaledVector(normal[i],.39))
+  const small=chin||name.endsWith('_arch')
   const up=new T.Vector3(0,1,0)
   function cylinder(position,dir,r1,r2,height,material){
    const mesh=new T.Mesh(new T.CylinderGeometry(r1,r2,height,32),material)
@@ -21,10 +23,10 @@ export function buildPlates(scene,anchors){
   }
   for(let i=0;i<points.length;i++){
    const p=points[i],n=normal[i]
-   cylinder(p,n,chin?1.55:1.9,chin?1.58:1.95,.72,steel)
+   cylinder(p,n,small?1.55:1.72,small?1.58:1.77,.72,steel)
    const length=group.userData.up||chin?1.65:2.35
    cylinder(p.clone().addScaledVector(n,.32-length/2),n,.68,.60,length,shaft)
-   const head=cylinder(p.clone().addScaledVector(n,.58),n,chin?1:1.24,chin?1.1:1.36,.55,steel)
+   const head=cylinder(p.clone().addScaledVector(n,.58),n,small?1:1.14,small?1.1:1.22,.55,steel)
    for(let j=0;j<2;j++){
     const slot=new T.Mesh(new T.BoxGeometry(1.55,.08,.32),dark)
     slot.position.y=.275
@@ -32,17 +34,17 @@ export function buildPlates(scene,anchors){
     head.add(slot)
    }
    if(i===0)continue
-   const a=points[i-1],b=p
-   const axis=b.clone().sub(a).normalize()
    const g=new T.BufferGeometry()
    const v=[],f=[]
    for(let j=0;j<=10;j++){
     const t=j/10
     const dir=normal[i-1].clone().lerp(n,t).normalize()
-    const center=new T.Vector3(...course[(i-1)*10+j]).addScaledVector(dir,chin?.67:.48)
+    const index=(i-1)*10+j
+    const center=new T.Vector3(...course[index]).addScaledVector(dir,chin?.67:.48)
     if(chin)center.z+=.18*Math.sin(t*Math.PI)
+    const axis=new T.Vector3(...course[Math.min(course.length-1,index+1)]).sub(new T.Vector3(...course[Math.max(0,index-1)])).normalize()
     const across=axis.clone().cross(dir).normalize()
-    const w=(chin?1:1.24)+.34*Math.cos(2*Math.PI*t)
+    const w=(small?1:1.14)+.34*Math.cos(2*Math.PI*t)
     for(const [x,y] of [[-w,-.34],[w,-.34],[w,.34],[-w,.34]]){
      v.push(...center.clone().addScaledVector(across,x).addScaledVector(dir,y).toArray())
     }

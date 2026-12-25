@@ -85,7 +85,7 @@ mat.nerve.emissive.set(0xc87505)
 mat.nerve.emissiveIntensity=.52
 const highlight=boneMaterial(0xe48a52), cap=boneMaterial(0xc99971)
 const graftMaterial=boneMaterial(0xe5b478)
-const edgeMat=new T.LineBasicMaterial({color:0xffb56a,depthTest:false,transparent:true,opacity:.95})
+const edgeMat=new T.LineBasicMaterial({color:0xffb56a,depthTest:true,depthWrite:false,transparent:true,opacity:.95})
 function add(mesh,key,id,group){
  mesh.userData={key,id,group,end:vec()}
  parts.push(mesh)
@@ -276,7 +276,7 @@ function updateReference(){
  referenceMaterial.depthTest=proc===0||proc===4
  referenceMaterial.opacity=proc===0||proc===4?.28:proc===5?.22:.035
  if(proc===0)ids.push('angle_'+cutLevel+'_-1','angle_'+cutLevel+'_1')
- if(activeUpper())ids.push(...upperIds.map(id=>id+'b'))
+ if(activeUpper())ids.push(...[...upperIds,'3287','3392'].map(id=>id+'b'))
  if(activeLower())ids.push('body')
  if(proc===4)ids.push(...cheekIds.map(id=>id+'d'))
  if(proc===5)ids.push('chinsegment')
@@ -303,14 +303,13 @@ function setTransparency(material,key,ghost){
  material.needsUpdate=true
 }
 function followJawNerve(p,shift){
- const {rest,kind}=p.userData
+ const {rest}=p.userData
  const position=p.geometry.attributes.position
  if(p.userData.shift===shift)return
  p.userData.shift=shift
  for(let i=0;i<position.count;i++){
   const y=rest[3*i+1],z=rest[3*i+2]
-  if(kind==='infra')position.setZ(i,z+shift*T.MathUtils.clamp((76-y)/8,0,1))
-  else position.setY(i,y-shift*T.MathUtils.clamp((z+2.4-8)/37,0,1))
+  position.setY(i,y-shift*T.MathUtils.clamp((z+2.4-8)/37,0,1))
  }
  position.needsUpdate=true
  p.geometry.computeBoundingSphere()
@@ -332,13 +331,13 @@ function model(){
    if(id==='chingraft')show=!!(chinCut&&step===4&&chinMove==='long'&&graft&&shown('lower'))
   }
   if(id.startsWith('post'))show&&=lowerCut&&step===4&&id==='post'+(back?-1:1)
-  if(id.startsWith('fixed'))show&&=step===4&&((upperCut&&key==='upper')||(proc===4&&key!=='upper'))
+  if(id.startsWith('fixed'))show&&=step===4&&proc===4
   if(id.startsWith('angle'))show&&=angleCut&&+id.split('_')[1]===cutLevel&&(id.split('_').length===2||step<4)
   if(id.startsWith('ramus')||id==='body')show&&=lowerCut&&(id!=='body'||step!==4)
   if(upperIds.includes(id))show&&=!upperCut
-  if(/[ab]$/.test(id))show&&=upperCut&&step!==4
-  if(cheekIds.includes(id))show&&=!(cut&&proc===4)
-  if(/[cd]$/.test(id)&&id!=='body')show&&=!!(cut&&proc===4&&step!==4)
+  if(/[ab]$/.test(id))show&&=upperCut
+  if(cheekIds.includes(id))show&&=!(cut&&proc===4)&&!(upperCut&&key==='face')
+  if(/[cd]$/.test(id)&&id!=='body')show&&=!!(cut&&proc===4&&(id.endsWith('c')||step!==4))
   if(key==='nerve'&&mode&&step===1)show&&=proc===3||([1,4].includes(proc)?kind==='infra':kind!=='infra')
   if(key==='nerve'&&mode&&proc===5)show&&=kind==='mental'||kind==='nerve'
   p.visible=show
@@ -360,15 +359,11 @@ function model(){
   if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
   if(p.children.length)p.children[0].visible=step===2
   const pos=separate.clone().multiplyScalar(spread)
-  if(key==='nerve'){
-   const fixed=mode&&step===4
-   const shift=kind==='infra'?(fixed&&activeUpper()?2.4:0):(fixed&&activeLower()&&!back?1.15:0)
-   followJawNerve(p,shift)
-  }
+  if(key==='nerve'&&kind!=='infra')followJawNerve(p,mode&&step===4&&activeLower()&&!back?1.15:0)
   if(mode&&step>=3){
-   if(activeUpper()&&kind==='infra'&&step===3)pos.z+=2.4*movement
    if(id.startsWith('angle')&&id.split('_').length===3)pos.add(vec(id.endsWith('-1')?-19:19,-15,-4).multiplyScalar(movement))
    if(activeUpper()&&group==='up'&&key!=='nerve'&&(key!=='upper'||id.endsWith('b')))pos.z+=2.4*movement
+   if(activeUpper()&&key==='face'&&id.endsWith('b'))pos.z+=2.4*movement
    if(activeLower()&&group==='down'&&!id.startsWith('ramus')&&!id.startsWith('post')){
     pos.z+=(back?-2.4:2.4)*movement
     if(!back&&proc===2&&key!=='lower'&&key!=='nerve')pos.y-=movement*1.15
@@ -388,7 +383,7 @@ function model(){
  for(const p of plates){
   const {up,cheek,chin,direction}=p.userData
   const active=chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
-  p.visible=!!(mode&&step===4&&showHardware&&active&&shown(cheek?'face':up?'upper':'lower'))
+  p.visible=!!(mode&&step===4&&showHardware&&active&&shown(cheek?'face':up?'upper':'lower')&&(!p.userData.buttress||shown('face')))
  }
  animating=true
  dirty=true
@@ -567,7 +562,10 @@ document.addEventListener('click',e=>{
  if(!btn)return
  const d=btn.dataset,id=btn.id
  if(d.mode!==undefined)setMode(+d.mode)
- else if(d.proc!==undefined)setMode(2,+d.proc)
+ else if(d.proc!==undefined){
+  setMode(2,+d.proc)
+  if(mobile())$('right').classList.add('open')
+ }
  else if(d.chin){
   playing=false
   graft=false
@@ -621,7 +619,7 @@ document.addEventListener('click',e=>{
   orient(-1)
   tween.target.set(...(proc===5?[0,7,70]:proc===4?[s*44,75,53]:proc===1?[s*15,72,73]:[s*40,31,30]))
   tween.b.setFromUnitVectors(vec(0,0,1),vec(s*(proc===2||proc===3?1:.55),.05,proc===2||proc===3?.18:1).normalize())
-  tween.zoom=proc===5?4.4:3.7
+  tween.zoom=proc===5?4.4:proc===1?3.05:3.7
  }
  else if(id==='reset'){spread=0;isolated='';simulator.stop();orient(-1,'lower');sync()}
  else if(id==='rotate'){orbit.autoRotate=!orbit.autoRotate;btn.classList.toggle('on',orbit.autoRotate);dirty=true}
@@ -693,11 +691,10 @@ function pins(){
   if(mode&&key==='angle'&&step===4)continue
   const world=vec(...position)
   if(id)world.add(byId[id].position)
-  if(mode&&step>=3&&key==='upper')world.z+=step===4?1.2:2.4*movement
+  if(mode&&step>=3&&key==='upper')world.z+=2.4*movement
   if(mode&&step>=3&&key==='lower')world.z+=(back?-2.4:2.4)*movement
   if(mode&&step>=3&&activeLower()&&key==='nerve')world.z+=(back?-2.4:2.4)*movement
   if(mode&&step===4&&activeLower()&&!back&&key==='nerve')world.y-=1.15*(world.z-8)/37
-  if(mode&&step>=3&&activeUpper()&&key==='infra')world.z+=step===4?2.4*(76-world.y)/8:2.4*movement
   if(!mode&&layerOf(key)==='nerve')world.add(vec(side*24,key==='infra'?-12:-49,18).multiplyScalar(spread))
   if(mode&&proc===4&&step>=3&&key!=='infra')world.x-=3*side*movement
   if(mode&&proc===5&&step>=3&&key==='chin')world.add(chinOffset())
