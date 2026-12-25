@@ -25,6 +25,7 @@
 | `content.js` | 解剖说明、手术讲解、风险和步骤文案 |
 | `fixation.js`、`anchors.json` | 固定件模型和骨面定位数据 |
 | `simulator.js` | 三维参考头部、术前术后同步观察、形变、局部擦除及撤销 |
+| `portrait.js`、`woman.png` | 女性参考头模的五官曲面、皮肤和头发贴图。构建时将原创正面与侧面纹理嵌入交付页 |
 | `photos.js` | 本地照片导入、三视图校准、二维轮廓形变、对比与导出 |
 | `prepare.py`、`anchors.py`、`texture.py` | 生成骨段、切面、固定点、骨面纹理和顶点阴影 |
 | `hi.json`、`meshes/` | 原始模型索引和网格 |

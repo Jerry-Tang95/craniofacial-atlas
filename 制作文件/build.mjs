@@ -13,8 +13,9 @@ if(existsSync('baked.json')){
 }
 const credits=['three/LICENSE','lucide/LICENSE','postprocessing/LICENSE.md','@fontsource-variable/manrope/LICENSE'].map(f=>read('node_modules/'+f)).join('\n\n')
 const texture=readFileSync("texture.bin").toString("base64")
+const portrait=readFileSync('woman.png').toString('base64')
 const html=read('page.html').replace('/*STYLE*/',()=>style).replace('/*DATA*/',()=>JSON.stringify({data,anchors,texture})).replace('/*APP*/',()=>js.outputFiles[0].text).replace('</body>','<pre hidden>'+credits+'</pre></body>')
 const logo=html.match(/<div class="brand">(<svg[^>]*>.*?<\/svg>)/)[1]
 const icon=logo.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('currentColor','#14887c')
 const favicon='<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,'+encodeURIComponent(icon)+'">'
-writeFileSync('颌面图谱.html',html.replace('</head>',favicon+'</head>'))
+writeFileSync('颌面图谱.html',html.replace('</head>',favicon+'</head>').replace('<body>','<body><img hidden id="portrait" src="data:image/png;base64,'+portrait+'">'))
