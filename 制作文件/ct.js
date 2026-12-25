@@ -31,7 +31,7 @@ export function createCT(rendering){
  function stop(){
   cancelAnimationFrame(playing)
   playing=null
-  $('ctPlay').textContent=mode==='summary'?'播放综合变化':'播放术前术后变化'
+  $('ctPlay').textContent=mode==='summary'?'播放综合变化':'播放当前场景变化'
  }
  function reset(){
   stop()
@@ -162,10 +162,7 @@ export function createCT(rendering){
   const threshold=volume.hu?Math.min(max-1,Math.max(min,300)):Math.round(min+(max-min)*.38)
   $('ctThreshold').innerHTML=slider('ctLevel',volume.hu?'骨阈值':'灰度阈值',volume.hu?Math.max(min,-500):min,volume.hu?Math.min(max,2000):max,threshold,1,unit)
   plans=Object.fromEntries(Object.keys(modes).map(key=>[key,newPlan(key)]))
-  scene=createScene(rendering,()=>{
-   plans[mode].included=true
-   brushButtons()
-  })
+  scene=createScene(rendering,brushButtons)
   rebuild()
  }
  function describe(){
@@ -223,7 +220,6 @@ export function createCT(rendering){
   stop()
   setBrush(false)
   mode=key
-  if(mode!=='angle'&&!$('ctAngleGuide').hidden)scene.view('oblique')
   settings=plans[mode]?.settings
   for(const el of choices)el.setAttribute('aria-pressed',el.dataset.ctMode===key)
   $('ctSingle').hidden=!settings
@@ -243,7 +239,8 @@ export function createCT(rendering){
    settings.forward=forward
    settings.length=length
    controls()
-   change(50)
+   scene.refresh(settings)
+   change(plans[mode].progress||50)
   }
   controls()
   render()
@@ -257,6 +254,7 @@ export function createCT(rendering){
    row.innerHTML='<label><input type="checkbox">'+modes[key].title+'<output>'+plan.progress+'%</output></label><button>调整</button>'
    const box=row.querySelector('input')
    box.checked=plan.included
+   box.disabled=plan.progress===0
    box.onchange=()=>{
     stop()
     plan.included=box.checked
@@ -267,25 +265,27 @@ export function createCT(rendering){
   }
  }
  function render(){
-  scene.prepare(Object.values(plans),settings?.mode)
+  scene.prepare(plans,settings?.mode)
   if(settings){
-   $('ctPlay').disabled=plans[mode].progress===0
    adjust(plans[mode].progress)
   }else{
    const active=Object.values(plans).some(plan=>plan.included&&plan.progress)
-   $('ctCombinedHint').textContent=active?'':'勾选场景并设置大于 0% 的进度即可查看变化。'
+   $('ctCombinedHint').textContent=active?'':'勾选场景或点击「调整」设置进度。'
    $('ctPlay').disabled=!active
    scene.update(100)
   }
  }
- function change(value,refresh=true){
+ function change(value){
   plans[mode].progress=value
   plans[mode].included=value>0
-  if(refresh)render()
-  else{
-   $('ctPlay').disabled=value===0
-   adjust(value)
-  }
+  adjust(value)
+ }
+ $('ctIncluded').onchange=()=>{
+  stop()
+  const plan=plans[mode]
+  plan.included=$('ctIncluded').checked
+  if(plan.included&&!plan.progress)plan.progress=50
+  adjust(plan.progress)
  }
  function controls(){
   $('ctMotion').innerHTML=modes[mode].controls.map(([name,label,,min=-10])=>slider('ct-'+name,label,min,10,settings[name],.5)).join('')
@@ -295,6 +295,7 @@ export function createCT(rendering){
     stop()
     settings[name]=+input.value
     directions()
+    scene.refresh(settings)
     change(plans[mode].progress)
    }
   }
@@ -305,25 +306,27 @@ export function createCT(rendering){
   for(const button of $('ctDirections').children)button.setAttribute('aria-pressed',+button.dataset.ctDirection===index)
  }
  function adjust(value){
+  const included=plans[mode].included&&plans[mode].progress>0
+  $('ctIncluded').checked=included
+  $('ctPlay').disabled=!included
   $('ctAmount').value=value
   $('ctPercent').textContent=value+'%'
   for(const [name] of modes[mode].controls){
    $('ct-'+name).nextElementSibling.textContent=fmt(settings[name]*value/100)+' mm'
   }
-  scene.update(value)
-  $('ctBrush').disabled=value===0
-  if(!value&&brush)setBrush(false)
+  scene.update(included?value:0)
+  $('ctBrush').disabled=!included||!value
+  if($('ctBrush').disabled&&brush)setBrush(false)
  }
  $('ctAmount').oninput=()=>{
   stop()
-  change(+$('ctAmount').value,false)
+  change(+$('ctAmount').value)
  }
- $('ctReference').onclick=()=>{stop();change(50,false)}
+ $('ctReference').onclick=()=>{stop();change(50)}
  $('ctRestore').onclick=()=>{
   plans[mode]=newPlan(mode)
   scene.clearBrush(mode,true)
   selectMode(mode)
-  scene.view('oblique')
  }
  $('ctPlay').onclick=()=>{
   if(playing){stop();return}
@@ -346,7 +349,7 @@ export function createCT(rendering){
   $('ctBrush').setAttribute('aria-pressed',on)
   $('ctBrush').textContent=on?'结束擦除':'局部擦除'
   $('ctBrushOptions').hidden=!on
-  $('ctHint').textContent=on?'按住拖动，局部恢复术前轮廓。':'在术后模型上涂抹，局部减弱形变。'
+  $('ctHint').textContent=on?'按住拖动，局部减弱当前场景的变化。':'在术后模型上涂抹，只影响当前场景。'
  }
  function brushButtons(){
   $('ctUndo').disabled=$('ctClearBrush').disabled=!scene.history()

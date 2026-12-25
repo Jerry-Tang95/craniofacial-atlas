@@ -21,29 +21,36 @@ function layer(data,material){
  const position=adjusted.attributes.position
  const edits=new Map()
  const field=new Float32Array(base.length)
+ const fixed=new Float32Array(base.length)
  let active=null,stroke=null
  return {before,after,
   prepare(frame,plans,skin,mode){
    active=mode
-   field.fill(0)
-   // All contributions use the same original coordinates, regardless of edit order.
-   for(const plan of plans){
+   fixed.fill(0)
+   // Keep all other edits fixed while the current slider, brush or playback runs.
+   for(const plan of Object.values(plans)){
     const key=plan.settings.mode
-    if(mode&&key!==mode)continue
-    if(!mode&&(!plan.included||!plan.progress))continue
-    const mask=mode?null:edits.get(key)?.mask
-    addDisplacement(field,base,frame,plan.settings,skin,mode?1:plan.progress/100,mask)
+    if(key===mode||!plan.included||!plan.progress)continue
+    addDisplacement(fixed,base,frame,plan.settings,skin,plan.progress/100,edits.get(key)?.mask)
    }
+   field.fill(0)
+   if(mode)addDisplacement(field,base,frame,plans[mode].settings,skin,1)
+  },
+  refresh(frame,settings,skin){
+   field.fill(0)
+   addDisplacement(field,base,frame,settings,skin,1)
   },
   update(amount){
    const mask=edits.get(active)?.mask
    const dest=position.array
+   // In the overview the playback fraction scales the entire accumulated result.
+   const fixedScale=active?1:amount
    for(let i=0;i<position.count;i++){
     const t=mask?amount*(1-mask[i]):amount
     const j=i*3
-    dest[j]=base[j]+field[j]*t
-    dest[j+1]=base[j+1]+field[j+1]*t
-    dest[j+2]=base[j+2]+field[j+2]*t
+    dest[j]=base[j]+fixed[j]*fixedScale+field[j]*t
+    dest[j+1]=base[j+1]+fixed[j+1]*fixedScale+field[j+1]*t
+    dest[j+2]=base[j+2]+fixed[j+2]*fixedScale+field[j+2]*t
    }
    position.needsUpdate=true
    adjusted.computeVertexNormals()
@@ -191,6 +198,9 @@ export function createScene({boneMaterial},onEdit){
  function prepare(plans,mode){
   current.prepare(frame,plans,current===layers.skin,mode)
  }
+ function refresh(settings){
+  current.refresh(frame,settings,current===layers.skin)
+ }
  function update(progress){
   amount=progress/100
   current.update(amount)
@@ -219,7 +229,7 @@ export function createScene({boneMaterial},onEdit){
  }
  canvas.onpointermove=paint
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{down=false}
- return {load,select,prepare,update,view,
+ return {load,select,prepare,refresh,update,view,
   setBrush(on,size){brush=on;radius=size;down=false;orbit.enabled=!on;canvas.classList.toggle('painting',on)},
   undo(){current.undo();update(amount*100)},
   history(){return current?.history()||0},
