@@ -167,7 +167,7 @@ for k in ['3269','3375','3289','1252','1253']:
  up=k in ['3269','3375','1252']
  source=make(meshes[k])
  height=([0,-1,0],-65.5) if up else ([0,1,0],3.0)
- direction=[0,0,1] if up else [0,-.2,1]
+ direction=[0,0,1] if up else [0,-.27,1]
  limit=66.2 if up else 56.8
  arch,rest=cut(source,*height)
  segment,rear=cut(arch,direction,limit)
@@ -184,30 +184,34 @@ for k in ['3269','3375','3289','1252','1253']:
    assert (base^make(meshes[tooth]).translate([0,0,-6.4])).volume()<.01
 # Separate an outer ramus shell from the tooth-bearing segment.
 # The medial and lateral boundaries meet along the anterior ridge.
-planes=[]
-lowerjaw=None
-rami={}
+def split_jaw(slope=0):
+ planes=[]
+ lowerjaw=None
+ rami={}
+ for s in [-1,1]:
+  n=[s,-.14,.04]
+  d=34.2
+  side,_=cut(jaw,[s,0,0],0)
+  lateral,inner=cut(side,n,d)
+  outer_planes=[([0,slope,-1],-34+32*slope),([0,-.24,-1],-43.72)]
+  proximal=lateral
+  for plane in outer_planes:
+   proximal,_=cut(proximal,*plane)
+  high,base=cut(inner,[0,1,0],53)
+  high,_=cut(high,[0,0,-1],-31)
+  crown,_=cut(lateral,[0,1,0],53)
+  crown,_=cut(crown,[0,0,-1],-31)
+  tail,base=cut(base,[0,0,-1],-6)
+  proximal=proximal+high+tail+crown
+  distal=side-proximal
+  lowerjaw=distal if lowerjaw is None else lowerjaw+distal
+  planes.extend([(n,d),*outer_planes,([0,1,0],53),([0,0,1],6)])
+  rami[s]=proximal
+ return lowerjaw,rami,planes
+
+lowerjaw,rami,planes=split_jaw()
 for s in [-1,1]:
- n=[s,-.14,.04]
- d=34.2
- side,_=cut(jaw,[s,0,0],0)
- lateral,inner=cut(side,n,d)
- outer_planes=[([0,0,-1],-34),([0,-.24,-1],-43.72)]
- proximal=lateral
- for plane in outer_planes:
-  proximal,_=cut(proximal,*plane)
- high,base=cut(inner,[0,1,0],53)
- high,_=cut(high,[0,0,-1],-31)
- crown,_=cut(lateral,[0,1,0],53)
- crown,_=cut(crown,[0,0,-1],-31)
- tail,base=cut(base,[0,0,-1],-6)
- proximal=proximal+high+tail+crown
- distal=side-proximal
- lowerjaw=distal if lowerjaw is None else lowerjaw+distal
- planes.extend([(n,d),*outer_planes,([0,1,0],53),([0,0,1],6)])
- rami[s]=proximal
- store('ramus'+str(s),out(proximal),planes)
- print('ramus',s,out(proximal).bounds)
+ store('ramus'+str(s),out(rami[s]),planes)
 store('body',out(lowerjaw),planes)
 for sign in [1,-1]:
  delta=sign*2.4
@@ -223,6 +227,23 @@ for sign in [1,-1]:
  store('post'+str(sign),out(moving))
  print('split',sign,'contact', (moving+fixed).decompose().__len__(), 'parts')
 # Match the occlusal plane after upper impaction and lower setback.
+slope=.32
+lowerjaw,rami,planes=split_jaw(slope)
+fixed=rami[1]+rami[-1]
+for s in [-1,1]:
+ store('liftRamus_'+str(s),out(rami[s]),planes)
+store('liftLower',out(lowerjaw),planes)
+# The highlighted area is a partition of the moving jaw, not an extra shell.
+mark=None
+for s in [-1,1]:
+ band=lowerjaw
+ for plane in [([s,0,0],31),([0,-1,0],-39),([0,-slope,1],34-32*slope),([0,slope,-1],-34+32*slope-6.4)]:
+  band,_=cut(band,*plane)
+ mark=band if mark is None else mark+band
+rest=lowerjaw-mark
+assert abs(rest.volume()+mark.volume()-lowerjaw.volume())<.01
+store('liftMark',out(mark))
+store('liftRest',out(rest))
 lifted=lowerjaw.translate([0,2.4,-2.4])-fixed
 lifted=max(lifted.decompose(),key=lambda part:part.volume())
 store('liftBody',out(lifted))

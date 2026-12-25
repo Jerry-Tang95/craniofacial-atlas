@@ -185,10 +185,10 @@ const plates=buildPlates(scene,anchors)
 const profile=createProfile(scene,byId['2810'].geometry)
 const brackets=createBrackets(scene,parts)
 const dentalHighlight=material(0xe24b3c,.48)
-const spaceHighlight=material(0xe25441,.65)
+const spaceHighlight=material(0xf06f3b,.65)
 const liftIds=[...upperIds,...cheekIds.slice(0,2)]
 const frontIds=['3269','3375','3289','1252','1253']
-let showProfile=true,showBrackets=true
+let showProfile=true,showBrackets=true,locatePremolars=false
 const referenceMaterial=new T.MeshBasicMaterial({
  color:0x64e8d4,wireframe:true,transparent:true,opacity:.28,depthTest:true,depthWrite:false
 })
@@ -301,7 +301,7 @@ function updateReference(){
  if(activeLower())ids.push('body')
  if(proc===4)ids.push(...cheekIds.map(id=>id+'d'))
  if(proc===5)ids.push('chinsegment')
- if(proc===6)ids.push(...liftIds.map(id=>'lift_'+id),'body')
+ if(proc===6)ids.push(...liftIds.map(id=>'lift_'+id),'liftLower')
  if(proc===7)ids.push(...frontIds.slice(0,3).map(id=>'frontMove_'+id))
  for(const id of ids){
   const source=byId[id]
@@ -364,28 +364,32 @@ function model(){
   if(/[ab]$/.test(id))show&&=upperCut
   if(cheekIds.includes(id))show&&=!(cut&&proc===4)&&!(upperCut&&key==='face')
   if(/[cd]$/.test(id)&&id!=='body')show&&=!!(cut&&proc===4&&(id.endsWith('c')||step!==4))
-  if(key==='nerve'&&mode&&step===1)show&&=proc===3||([1,4].includes(proc)?kind==='infra':kind!=='infra')
+  if(key==='nerve'&&mode&&step===1&&!newPlan())show&&=proc===3||([1,4].includes(proc)?kind==='infra':kind!=='infra')
   if(key==='nerve'&&mode&&proc===5)show&&=kind==='mental'||kind==='nerve'
-  if(segment)show&&=demo&&proc===segment.plan&&step>=1&&(segment.role==='gap'?step===1:segment.role!=='final'||step===4)
+  if(segment){
+   show&&=demo&&proc===segment.plan&&step>=1
+   if(segment.role==='gap'||segment.role==='mark')show&&=step===1
+   if(segment.role==='final')show&&=step===4
+   if(id==='liftLower')show&&=step===2||step===3
+  }
   if(demo&&step>=1){
    if(proc===6){
     if(liftIds.includes(id)||id.endsWith('b'))show=false
     if(id.endsWith('a'))show=shown(key)
     if(id==='3289')show=false
-    if(id==='body'||id.startsWith('ramus'))show=shown('lower')&&(id!=='body'||step!==4)
    }else{
-    if(frontIds.includes(id)||premolars.has(id)&&step>1)show=false
+    const locating=step===1&&locatePremolars
+    if(locating&&segment)show=false
+    if(!locating&&(frontIds.includes(id)||premolars.has(id)))show=false
    }
   }
   p.visible=show
   const cutPiece= id.startsWith('angle')&&id.split('_').length===3||id.startsWith('ramus')||id.endsWith('b')||id.endsWith('d')
   const isSelected=individual===id
   let surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
-  if(demo&&step===1&&segment?.role==='gap')surface=spaceHighlight
-  if(demo&&proc===7&&step===1&&premolars.has(id))surface=dentalHighlight
-  if(demo&&proc===6&&id.startsWith('ramus'))surface=mat.lower
+  if(demo&&step===1&&(segment?.role==='gap'||id==='liftMark'))surface=spaceHighlight
+  if(demo&&proc===7&&step===1&&locatePremolars&&premolars.has(id))surface=dentalHighlight
   if(demo&&step===2&&segment?.role==='moving'&&key!=='gum')surface=highlight
-  if(demo&&proc===6&&step===2&&id==='body')surface=highlight
   if(!surface){p.userData.end=vec();continue}
   if(p.geometry.attributes.color&&surface===mat[key]){
    if(!p.userData.shaded){
@@ -399,8 +403,8 @@ function model(){
   }else p.material=p.children.length?[surface,cap]:surface
   if(id==='chinstrip')p.material=[cap,cap]
   if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
-  if(demo&&step===1&&(segment?.role==='gap'||proc===6&&id==='body'))p.material=[surface,spaceHighlight]
-  if(p.children.length)p.children[0].visible=step===2||demo&&step===1&&(segment?.role==='gap'||proc===6&&id==='body')
+  if(demo&&step===1&&segment?.role==='gap')p.material=[surface,spaceHighlight]
+  if(p.children.length)p.children[0].visible=step===2||demo&&step===1&&segment?.role==='gap'
   const pos=separate.clone().multiplyScalar(spread)
   if(key==='nerve'&&kind!=='infra')followJawNerve(p,mode&&step===4&&activeLower()&&!back?1.15:0)
   if(id==='frontMove_3289'){
@@ -419,8 +423,8 @@ function model(){
    if(proc===5&&(id==='chinsegment'||id==='chinshort'))pos.add(chinOffset())
    if(proc===5&&id==='chinstrip')pos.add(vec(0,-13,9).multiplyScalar(movement))
    if(demo&&proc===6){
-    if(segment?.role==='moving'||group==='up'&&(key==='teeth'||key==='gum'))pos.addScaledVector(upperLift,movement)
-    if(id==='body'||group==='down'&&(key==='teeth'||key==='gum'))pos.addScaledVector(lowerSetback,movement)
+    if(group==='up'&&(segment?.role==='moving'||key==='teeth'||key==='gum'))pos.addScaledVector(upperLift,movement)
+    if(id==='liftLower'||group==='down'&&(key==='teeth'||key==='gum'))pos.addScaledVector(lowerSetback,movement)
    }
    if(demo&&proc===7&&(segment?.role==='moving'||frontTeeth.has(id)))pos.addScaledVector(frontSetback,movement)
   }
@@ -486,6 +490,15 @@ function info(){
   const options=step===4?'<button id="brackets" class="'+(showBrackets?'on':'')+'">正畸托槽</button>':'<button id="profileButton" class="'+(showProfile&&!xray?'on':'')+'">面部轮廓</button>'
   const controls='<div class="row demoControls">'+options+'<button id="demoNerve" class="'+(xray?'on':'')+'">神经透视</button></div>'
   $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend',controls)
+  if(proc===7&&step===1){
+   const description=$('info').querySelector('.stepTitle+p')
+   if(locatePremolars){
+    $('info').querySelector('.stepTitle h2').textContent='定位第一前磨牙'
+    description.textContent='红色标出本例的上下颌第一前磨牙。是否需要拔牙、选择哪些牙齿需结合具体方案。'
+   }
+   const stages='<div class="row demoControls"><button data-premolar="1" class="'+(locatePremolars?'on':'')+'">定位前磨牙</button><button data-premolar="0" class="'+(!locatePremolars?'on':'')+'">截骨范围</button></div>'
+   description.insertAdjacentHTML('afterend',stages)
+  }
  }
  if(mode&&proc===5&&step>=2){
   const choices=Object.entries(chinMoves).map(([key,[name]])=>'<button data-chin="'+key+'" class="'+(key===chinMove?'on':'')+'">'+name+'</button>').join('')
@@ -555,6 +568,7 @@ function pick(key,id=''){
 }
 function goStep(index,compare=false){
  step=index
+ locatePremolars=playing&&proc===7&&index===1
  movement=1
  if(newPlan()){
   showProfile=!compare&&(index<2||index===3)
@@ -677,6 +691,11 @@ document.addEventListener('click',e=>{
   else visible.add(d.eye)
   sync()
  }else if(d.step!==undefined){playing=false;goStep(+d.step)}
+ else if(d.premolar!==undefined){
+  playing=false
+  locatePremolars=d.premolar==='1'
+  sync()
+ }
  else if(d.back!==undefined){back=!!+d.back;sync()}
  else if(id==='showAll'){isolated='';visible=new Set(layers.map(l=>l[2]));sync();orient(-1,'lower')}
  else if(id==='profileButton'){
@@ -777,7 +796,7 @@ function pins(){
   items.splice(0,items.length,
    ['upper',front?'上前牙骨段':'上颌骨段',front?[side*13,53,75]:[side*25,57,65],1],
    ['lower',front?'下前牙骨段':'下颌体',front?[side*10,15,72]:[side*26,15,47],-1])
-  if(front&&step===1)items.push(['teeth','第一前磨牙',[side*23,36,65],1])
+  if(front&&step===1&&locatePremolars)items.push(['teeth','第一前磨牙',[side*23,36,65],1])
  }
  if(mode&&proc===4)items.splice(0,items.length,['face','颧骨体',[side*51,76,43],-1],['arch','颧弓',[side*61,81,16],1])
  if(mode&&proc===5){
@@ -841,6 +860,10 @@ function render(now){
    $('movePct').textContent=percent+'%'
    model()
   }
+ }
+ if(playing&&proc===7&&step===1&&locatePremolars&&now-playTime>1100){
+  locatePremolars=false
+  sync()
  }
  if(playing&&newPlan()&&step===4&&now-playTime>1200&&!showBrackets){
   showBrackets=true

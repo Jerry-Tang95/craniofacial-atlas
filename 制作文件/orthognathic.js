@@ -28,6 +28,9 @@ export function blendChin(mesh,progress){
 // carry the original anatomical layer, including the two gum meshes.
 export function segmentInfo(id){
  if(id==='liftBody')return {plan:6,source:'3289',role:'final'}
+ if(id==='liftLower')return {plan:6,source:'3289',role:'moving'}
+ if(id==='liftMark'||id==='liftRest')return {plan:6,source:'3289',role:'mark'}
+ if(id.startsWith('liftRamus_'))return {plan:6,source:'3289',role:'base'}
  const match=/^(lift|liftGap|frontBase|frontMove|frontGap)_(\d+)$/.exec(id)
  if(!match)return null
  const [,type,source]=match

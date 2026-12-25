@@ -51,7 +51,7 @@ def targets(data):
   shoot('liftUpper'+str(s)+'_15',[id+'a','lift_'+id],[[s*x,y,100] for x,y in [(15,76),(16.5,71),(16.5,64),(21,62.5)]],[0,0,-1],[0,2.4,0])
   cheek='3287' if s==1 else '3392'
   shoot('liftUpper'+str(s)+'_30',[cheek+'a','lift_'+id],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(61,51)]],[-s,0,0],[0,2.4,0])
-  shoot('liftLower'+str(s),['ramus'+str(s),'liftBody'],[[s*100,31,z] for z in [22,28,35,39]],[-s,0,0])
+  shoot('liftLower'+str(s),['liftRamus_'+str(s),'liftBody'],[[s*100,31,z] for z in [22,28,35,39]],[-s,0,0])
   shoot('frontUpper'+str(s),['frontBase_'+id,'frontMove_'+id],[[s*14,y,100] for y in [72,68,63,59]],[0,0,-1],[0,0,-6.4])
   shoot('frontLower'+str(s),['frontBase_3289','frontMove_3289'],[[s*100,10,z] for z in [47,50.5,56,59]],[-s,0,0],[0,0,-6.4])
   id='3287' if s==1 else '3392'
