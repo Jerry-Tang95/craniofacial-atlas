@@ -8,6 +8,7 @@ import {createIcons,Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,Arrow
 import {layers,details,procedures} from './content.js'
 import {createSimulator} from './simulator.js'
 import {createPhotoSimulator} from './photos.js'
+import {createCT} from './ct.js'
 const $=id=>document.getElementById(id), all=s=>document.querySelectorAll(s)
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const icons=()=>createIcons({icons:{Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,MousePointer2,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft}})
@@ -850,6 +851,7 @@ function pins(){
 }
 function render(now){
  requestAnimationFrame(render)
+ if($('ct').open)return
  const dt=Math.min(100,now-previous);previous=now
  if(playing&&newPlan()&&step===3){
   const percent=Math.min(100,Math.round((now-playTime)/22))
@@ -903,6 +905,7 @@ function render(now){
 }
 const simulator=createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty:()=>dirty=true,closePanels,mobile})
 const photoSimulator=createPhotoSimulator()
+createCT()
 sync()
 dimensions()
 orient()
