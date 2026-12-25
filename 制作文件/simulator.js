@@ -1,7 +1,7 @@
 import * as T from 'three'
 const scenarios=[
  ['高颧骨与外扩颧弓','正面观察面中部宽度，转到斜侧面看颧骨的突出程度。',[100,0,0,0],0],
- ['宽下颌角','从正面看下脸宽度，转到侧面观察下颌角与下颌下缘。',[0,100,0,0],0],
+ ['宽下颌角','侧面看后下缘截骨，正面看外侧骨面磨削。切换骨骼层可对照切除的骨块。',[0,100,0,0],0],
  ['双颌前突','上下牙列同时向前，上下唇随之突出。侧面更容易观察。',[0,0,95,90],1],
  ['地包天 · 反咬合','下前牙位于上前牙前方。下颌前突或上颌发育不足都可能出现这种关系。',[0,0,-30,100],1],
  ['上牙前突 · 覆盖增大','上前牙在水平方向上明显领先下前牙。上颌前突或下颌后缩均可影响覆盖。',[0,0,100,-38],1],
@@ -14,6 +14,53 @@ const reference=50
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const gauss=(v,w)=>Math.exp(-v*v/w/w)
 const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
+// The preoperative flare is shared by the retained jaw and both excised pieces.
+// Grinding tapers towards the inner wall, teeth and condyle.
+function angleOffset(x,y,z,width,progress){
+ const a=Math.abs(x)
+ const region=ramp(y,5,19)*(1-ramp(y,28,60))*(1-ramp(z,18,46))*ramp(z,-12,2)
+ const flare=10*ramp(a,19,38)
+ const grind=9*ramp(a,28,41)
+ return Math.sign(x)*width*region*(flare-progress*grind)
+}
+
+// Follow the lower border with a softer, wider transition across the cheek and neck.
+function angleSkin(x,y,z,width,progress){
+ const a=Math.abs(x)
+ const cheek=ramp(a,22,48)*gauss(y-24,26)*ramp(z,-15,8)*(1-ramp(z,32,64))
+ const rim=ramp(a,18,40)*ramp(z,-9,12)*(1-ramp(z,21,55))*gauss(y-16,21)
+ return [Math.sign(x)*width*(12*cheek-progress*(12*cheek+6*rim)),width*progress*rim]
+}
+
+// Round the cut edge and its immediate neighbours, leaving the rest of the jaw intact.
+function roundedBorder(geometry){
+ const {position}=geometry.attributes
+ const indices=geometry.index.array
+ const cap=geometry.groups[1]
+ const border=new Set(indices.subarray(cap.start))
+ const neighbors=Array.from({length:position.count},()=>new Set())
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2]
+  neighbors[a].add(b).add(c)
+  neighbors[b].add(c).add(a)
+  neighbors[c].add(a).add(b)
+ }
+ const weights=new Map()
+ for(const i of border){
+  for(const j of neighbors[i])weights.set(j,.24)
+ }
+ for(const i of border)weights.set(i,.55)
+ const rounded=position.clone()
+ const average=new T.Vector3(),point=new T.Vector3()
+ for(const [i,weight] of weights){
+  average.set(0,0,0)
+  for(const j of neighbors[i])average.add(point.fromBufferAttribute(position,j))
+  average.divideScalar(neighbors[i].size)
+  point.fromBufferAttribute(position,i).lerp(average,weight)
+  rounded.setXYZ(i,point.x,point.y,point.z)
+ }
+ return rounded
+}
 // Local ear coordinates run towards the nose (u) and upwards (v).
 // The outer rim, inner folds and concha share a single continuous surface.
 function makeEar(side){
@@ -167,11 +214,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    return mesh
   })
   const point=ref.geometry.attributes.position
-   const weights=new Float32Array(point.count*5)
+  const weights=new Float32Array(point.count*4)
   const tint=new Float32Array(point.count*3)
   for(let i=0;i<point.count;i++){
    const x=Math.abs(point.getX(i)),y=point.getY(i),z=point.getZ(i)
-   weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),ramp(x,16,59)*gauss(y-20,33)*ramp(z,-15,33),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*5)
+   weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*4)
    if(id==='2810'){
     // Leave room behind the concha so the base head cannot fill the recess.
     const recess=gauss(z+7.3,6.8)*gauss(y-79,8)*ramp(x,55,65)
@@ -197,7 +244,61 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   nodes.push({id,items,ref,weights,skin})
  }
  let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
- let showGum=false
+ let showGum=false,showCut=false
+ const jaw=nodes.find(n=>n.id==='3289')
+ const intact=jaw.items[1].geometry
+ const intactMaterial=jaw.items[1].material
+ const cutMaterial=intactMaterial.clone()
+ cutMaterial.onBeforeCompile=intactMaterial.onBeforeCompile
+ cutMaterial.vertexColors=false
+ const cuts=new Map()
+ const removed=new T.MeshStandardMaterial({color:0xff9854,roughness:.75})
+ // Reuse the closed, capped meshes from the surgical demonstration. Only the
+ // simulator clones are deformed, so switching back keeps the original models.
+ function angleCut(level){
+  if(!level)return null
+  if(!cuts.has(level)){
+   const key='angle_'+level
+   const source=byId[key].geometry
+   const pieces=[-1,1].map(side=>{
+    const base=byId[key+'_'+side].geometry
+    const mesh=new T.Mesh(base.clone(),removed)
+    heads[1].add(mesh)
+    return {mesh,base}
+   })
+   cuts.set(level,{source,geometry:source.clone(),rounded:roundedBorder(source),pieces})
+  }
+  return cuts.get(level)
+ }
+ function updateAngle(width,progress){
+  const level=Math.round(8*width*progress*(2-progress))
+  const cut=angleCut(level)
+  jaw.items[1].geometry=cut?cut.geometry:intact
+  jaw.items[1].material=cut?cutMaterial:intactMaterial
+  for(const entry of cuts.values()){
+   for(const {mesh,base} of entry.pieces){
+    mesh.visible=entry===cut&&display===1&&showCut
+    if(!mesh.visible||mesh.userData.width===width)continue
+    mesh.userData.width=width
+    const p=base.attributes.position,out=mesh.geometry.attributes.position
+    for(let i=0;i<p.count;i++){
+     const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+     out.setXYZ(i,x+angleOffset(x,y,z,width,0),y,z)
+    }
+    out.needsUpdate=true
+    mesh.geometry.computeVertexNormals()
+    mesh.geometry.computeBoundingSphere()
+   }
+  }
+  if($('showCut')){
+   $('cutRange').textContent=level?level+' / 8 档':'未切除'
+   $('showCut').disabled=!cut
+   $('showCut').classList.toggle('on',showCut&&!!cut)
+   $('showCut').textContent=showCut&&cut?'隐藏切除骨块':'显示切除骨块'
+   $('showCut').setAttribute('aria-pressed',String(showCut&&!!cut))
+  }
+  return cut
+ }
  const skin=nodes.find(n=>n.id==='2810')
  const originalTint=skin.items[0].geometry.attributes.color.array
  const mask=new Float32Array(skin.ref.geometry.attributes.position.count)
@@ -231,7 +332,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const output=$('measure')
   if(!output)return
   const row=(name,vals)=>'<div>'+name+'<b>'+vals[0].toFixed(1)+' → '+vals[1].toFixed(1)+' mm</b></div>'
-  const widths=(y0,y1)=>nodes.find(n=>n.id==='2810').items.map(mesh=>{
+  const widths=(y0,y1)=>skin.items.map(mesh=>{
    const p=mesh.geometry.attributes.position
    let min=Infinity,max=-Infinity
    for(let i=0;i<p.count;i++){
@@ -271,6 +372,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  function update(){
   for(const pair of ears)for(const ear of pair)ear.visible=display===0
   const shape=values.join(',')
+  const width=values[1]/100
+  const cut=updateAngle(width,amount/100)
   for(const {id,items,ref,skin,weights} of nodes){
    for(let side=0;side<2;side++){
     const mesh=items[side]
@@ -282,9 +385,13 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     if(!mesh.visible&&!['2810','1258','1265'].includes(id))continue
     if(!side&&mesh.userData.shape===shape)continue
     mesh.userData.shape=shape
-    const g=mesh.geometry,buf=g.attributes.position,base=g.attributes.basePosition||ref.geometry.attributes.position
+    const g=mesh.geometry,buf=g.attributes.position
+    const cutJaw=id==='3289'&&side&&cut
+    const base=cutJaw?cut.source.attributes.position:g.attributes.basePosition||ref.geometry.attributes.position
     const ratio=side?1-amount/reference:1
-    const a=values[0]*.13,b=values[1]*.14,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
+    const a=values[0]*.13,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
+    const progress=side?amount/100:0
+    const blend=cutJaw?ramp(progress,0,.65):0
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
     const chinForward=(values[5]||0)*.085*ratio
     const chinLength=(values[6]||0)*.065*ratio
@@ -292,11 +399,17 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      const x=base.getX(i),y=base.getY(i),z=base.getZ(i)
      let dx=0,dy=0,dz=0
      if(skin){
-      const w=i*5
+      const w=i*4
       const r=ratio
-      dx=Math.sign(x)*(a*weights[w]+b*weights[w+1])*r
-      dz=(a*.48*weights[w]+c*weights[w+2]+d*weights[w+3])*r
-      dy=-e*weights[w+4]*r
+      dx=Math.sign(x)*a*weights[w]*r
+      dz=(a*.48*weights[w]+c*weights[w+1]+d*weights[w+2])*r
+      dy=-e*weights[w+3]*r
+      if(id==='2810'&&width){
+       const [lateral,rim]=angleSkin(x,y,z,width,progress)
+       dx+=lateral
+       dy+=rim*10
+       dz+=rim*5
+      }
       if(id==='1289'||id==='1340')dz+=.65
       if(id==='2810'&&z>72&&y>25&&y<45){
        dz+=1.6*gauss(x+.65,15)*(gauss(y-31,3.4)+.65*gauss(y-39,3.2))
@@ -314,7 +427,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      }else{
       const up=ref.userData.group==='up'
       if(key==='lower'||!up&&isDental){
-       dx=Math.sign(x)*b*ramp(Math.abs(x),19,40)*gauss(y-24,30)*ramp(44-z,0,25)*ratio
+       if(id==='3289'&&width)dx=angleOffset(x,y,z,width,progress)
        dz=d*ramp(z,-8,36)*ratio
        dy=(!up&&isDental?e*.32:0)*ratio-contactRelief*(isDental?1:ramp(z,8,45))
       }
@@ -331,6 +444,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       const factor=id==='2810'?ramp(z,42,76)*ramp(25-y,0,20)*gauss(x,34):ramp(z,45,67)*ramp(8-y,0,6)*gauss(x,23)
       dz+=chinForward*factor
       dy-=chinLength*factor
+     }
+     if(cutJaw){
+      dx+=(cut.rounded.getX(i)-x)*blend
+      dy+=(cut.rounded.getY(i)-y)*blend
+      dz+=(cut.rounded.getZ(i)-z)*blend
      }
      buf.setXYZ(i,x+dx,y+dy,z+dz)
     }
@@ -376,6 +494,12 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   paint(brush)
   $('undo').disabled=!history.length
   $('adjust').querySelector('.movement').insertAdjacentHTML('afterend','<div id="measure"></div>')
+  if(display===1&&preset===1){
+   $('brush').parentElement.hidden=true
+   $('brushTip').hidden=true
+   $('brushResult').hidden=true
+   $('measure').insertAdjacentHTML('afterend','<div class="row"><button id="showCut" aria-pressed="false">显示切除骨块</button></div><div class="simnote">截骨范围 <b id="cutRange"></b>，外侧磨削随进度连续变化。</div>')
+  }
   measure()
   if(preset!==6){
    const mode=preset===7?5:preset===0?3:preset===1?1:2
@@ -394,6 +518,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  let chinDirection='forward'
  function select(i){
   preset=i
+  showCut=false
   values=[...scenarios[i][2]]
   while(values.length<7)values.push(0)
   if(i===7){
@@ -456,6 +581,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   if(id==='reference'){
    playing=0
    change(reference)
+  }
+  if(id==='showCut'){
+   showCut=!showCut
+   updateAngle(values[1]/100,amount/100)
+   dirty()
   }
   if(id==='brush'){
    playing=0

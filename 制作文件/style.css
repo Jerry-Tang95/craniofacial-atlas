@@ -103,6 +103,7 @@ dialog h2{font-size:21px;margin-bottom:20px}dialog h3{font-size:15px;color:var(-
 .scenario svg{width:14px;color:#93acbe}
 .scenario.on{background:#224247;color:var(--mint)}
 #adjust h1{font-size:21px}
+#adjust [hidden]{display:none}
 #adjust p{font-size:13px;margin:10px 0 20px}
 #adjust .ends{font-size:11px}
 #adjust .ends span,.simnote{color:var(--muted)}
