@@ -23,6 +23,32 @@ def out(a):
 def cut(m,n,d):
  n=np.array(n,dtype=float)
  return m.split_by_plane(n,d/np.linalg.norm(n))
+def repair_anterior_maxilla(m,side):
+ # Rebuild the thin facial wall of the incisor sockets under the nasal opening.
+ # The two halves meet at the original midline. Keep the tooth sockets open below.
+ u,y=np.meshgrid(np.linspace(0,15,31),np.linspace(45,57.4,32))
+ x=-1.32+side*u
+ z=80.45-.39*(y-46)-.16*u-.016*u**2
+ z+=.72*np.exp(-((u-3.5)/2.5)**2)+.54*np.exp(-((u-9.5)/2.3)**2)
+ z-=np.maximum(0,(u-12)/3)**2*2.2
+ z-=np.maximum(0,(48-y)/3)**2*2.9
+ z-=np.maximum(0,(y-56.5)/.9)**2*.7
+ z+=1.25*np.exp(-(u/2.1)**2-((y-56)/2.4)**2)
+ v=np.stack((x,y,z),axis=-1).reshape(-1,3)
+ rows,cols=u.shape
+ faces=[]
+ for j in range(rows-1):
+  for i in range(cols-1):
+   a=j*cols+i
+   faces.extend([[a,a+1,a+cols],[a+1,a+cols+1,a+cols]])
+ shell=ts.creation.extrude_triangulation(v[:,:2],np.array(faces),1)
+ shell.vertices[:,2]=np.tile(z.ravel(),2)-6*(shell.vertices[:,2]==0)
+ shell.fix_normals()
+ # Discard sealed internal pockets formed by the union, keeping the exterior.
+ components=out(make(m)+make(shell)).split(only_watertight=False)
+ repaired=max(components,key=lambda part:part.volume)
+ assert repaired.is_volume and all(part is repaired or part.volume<0 for part in components)
+ return repaired
 for p in json.load(open('hi.json'))['parts']:
  path=Path('meshes/'+p['id']+'.bin')
  if not path.exists():continue
@@ -31,6 +57,8 @@ for p in json.load(open('hi.json'))['parts']:
  f=np.fromfile(path,'u4',offset=p['indices']).reshape(-1,3)
  m=ts.Trimesh(v,f)
  k=p['id'][2:]
+ if k in ['3269','3375']:
+  m=repair_anterior_maxilla(m,1 if k=='3269' else -1)
  if k=='2810':
   m=m.slice_plane([0,-35,0],[0,1,0])
   m=m.slice_plane([0,0,-108],[0,0,1])
