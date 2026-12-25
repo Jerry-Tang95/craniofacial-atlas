@@ -20,7 +20,7 @@ function angleOffset(x,y,z,width,progress){
  const a=Math.abs(x)
  const region=ramp(y,5,19)*(1-ramp(y,28,60))*(1-ramp(z,18,46))*ramp(z,-12,2)
  const flare=10*ramp(a,19,38)
- const grind=9*ramp(a,28,41)
+ const grind=9*ramp(a,26,45)
  return Math.sign(x)*width*region*(flare-progress*grind)
 }
 
@@ -32,34 +32,59 @@ function angleSkin(x,y,z,width,progress){
  return [Math.sign(x)*width*(12*cheek-progress*(12*cheek+6*rim)),width*progress*rim]
 }
 
-// Round the cut edge and its immediate neighbours, leaving the rest of the jaw intact.
-function roundedBorder(geometry){
+// Blend the two ends of the cut into the ramus and the mandibular body.
+// Use distances in model space so the curve does not depend on triangulation.
+function roundedBorder(geometry,level){
  const {position}=geometry.attributes
- const indices=geometry.index.array
- const cap=geometry.groups[1]
- const border=new Set(indices.subarray(cap.start))
+ const rounded=position.clone()
  const neighbors=Array.from({length:position.count},()=>new Set())
- for(let i=0;i<indices.length;i+=3){
-  const a=indices[i],b=indices[i+1],c=indices[i+2]
+ const index=geometry.index.array
+ for(let i=0;i<index.length;i+=3){
+  const a=index[i],b=index[i+1],c=index[i+2]
   neighbors[a].add(b).add(c)
   neighbors[b].add(c).add(a)
   neighbors[c].add(a).add(b)
  }
- const weights=new Map()
- for(const i of border){
-  for(const j of neighbors[i])weights.set(j,.24)
+ const edge=[]
+ const d=30+level
+ const front=d/1.12
+ for(let i=0;i<position.count;i++){
+  const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+  const a=Math.abs(x)
+  if(a<18||z>50||y>55)continue
+  const rear=(1-ramp(z,-1,18))*(1-ramp(y,d,d+18))
+  const join=gauss(z-front,10)*gauss(y-12,10)
+  const border=Math.min(d-.54*z,d+12-1.12*z)
+  const weight=ramp(a,19,25)*(1-ramp(y,42,54))*(1-ramp(z,38,48))*(1-ramp(y-border,8,17))
+  if(weight)edge.push({i,weight,adjacent:neighbors[i]})
+  const rim=(1-ramp(y-border,0,9))*ramp(z,-6,1)*(1-ramp(z,front-5,front+7))
+  const outer=ramp(a,33,45)*rim
+  const dx=-Math.sign(x)*outer*1.2
+  const dz=rear*5.6+join*.5
+  // Fair the junction of the two cutting planes into a single lower border.
+  const curve=d+5.4-.82*(z+dz)
+  const lift=Math.max(0,curve-border)*ramp(z,3,11)*(1-ramp(z,front-2,front+9))
+  const dy=rear*3.4+Math.max(lift*(1-ramp(y-border,0,10)),join*2.8)+outer*.65
+  rounded.setXYZ(i,x+dx,y+dy,z+dz)
  }
- for(const i of border)weights.set(i,.55)
- const rounded=position.clone()
+ return {rounded,edge,scratch:position.clone()}
+}
+
+// Relax the deformed surface, including the narrow triangles at the cut seam.
+// Read each pass from the same snapshot to keep the result independent of vertex order.
+function smoothBorder(cut,position,progress){
+ const strength=.24*ramp(progress,0,.22)
  const average=new T.Vector3(),point=new T.Vector3()
- for(const [i,weight] of weights){
-  average.set(0,0,0)
-  for(const j of neighbors[i])average.add(point.fromBufferAttribute(position,j))
-  average.divideScalar(neighbors[i].size)
-  point.fromBufferAttribute(position,i).lerp(average,weight)
-  rounded.setXYZ(i,point.x,point.y,point.z)
+ for(let pass=0;pass<2;pass++){
+  cut.scratch.array.set(position.array)
+  for(const {i,weight,adjacent} of cut.edge){
+   average.set(0,0,0)
+   for(const j of adjacent)average.add(point.fromBufferAttribute(cut.scratch,j))
+   average.divideScalar(adjacent.size)
+   point.fromBufferAttribute(cut.scratch,i).lerp(average,weight*strength)
+   position.setXYZ(i,point.x,point.y,point.z)
+  }
  }
- return rounded
 }
 // Local ear coordinates run towards the nose (u) and upwards (v).
 // The outer rim, inner folds and concha share a single continuous surface.
@@ -266,7 +291,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     heads[1].add(mesh)
     return {mesh,base}
    })
-   cuts.set(level,{source,geometry:source.clone(),rounded:roundedBorder(source),pieces})
+   cuts.set(level,{source,geometry:source.clone(),...roundedBorder(source,level),pieces})
   }
   return cuts.get(level)
  }
@@ -391,7 +416,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     const ratio=side?1-amount/reference:1
     const a=values[0]*.13,c=values[2]*.13,d=values[3]*.15,e=values[4]*.06
     const progress=side?amount/100:0
-    const blend=cutJaw?ramp(progress,0,.65):0
+    const blend=cutJaw?ramp(progress,0,.5):0
     const contactRelief=Math.max(0,Math.min(1,(d-c)*ratio/2.4))*1.15
     const chinForward=(values[5]||0)*.085*ratio
     const chinLength=(values[6]||0)*.065*ratio
@@ -452,6 +477,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      }
      buf.setXYZ(i,x+dx,y+dy,z+dz)
     }
+    if(cutJaw)smoothBorder(cut,buf,progress)
     buf.needsUpdate=true
     g.computeVertexNormals()
     g.computeBoundingSphere()
