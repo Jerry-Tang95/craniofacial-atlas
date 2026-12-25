@@ -124,11 +124,14 @@ export function createScene({boneMaterial},onEdit){
  }
  const observer=new ResizeObserver(resize)
  observer.observe(canvas)
- function view(name){
+ function view(name,focus=false){
   const dir={front:[0,.01,1],left:[1,.01,0],right:[-1,.01,0],oblique:[.58,.02,1]}[name]
   orbit.target.copy(center)
-  camera.position.copy(center).addScaledVector(new T.Vector3(...dir).normalize(),800)
-  camera.zoom=1
+  if(focus){
+   orbit.target.set(frame.x,frame.z+frame.width*.29,-(frame.front+frame.depth*.54))
+  }
+  camera.position.copy(orbit.target).addScaledVector(new T.Vector3(...dir).normalize(),800)
+  camera.zoom=focus?span/(frame.width*1.25):1
   camera.updateProjectionMatrix()
   orbit.update()
   draw()

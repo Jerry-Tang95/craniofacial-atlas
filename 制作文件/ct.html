@@ -50,9 +50,13 @@
    <div id="ctPlan" hidden>
     <div id="ctDirections" class="ctRow"></div>
     <label class="ctAmount">调整进度 <output id="ctPercent">50%</output>
-     <input type="range" min="0" max="100" id="ctAmount" value="50">
+     <input type="range" min="0" max="200" id="ctAmount" value="50">
     </label>
-    <div class="ctEnds"><span>术前</span><button id="ctReference">50% 参考</button><span>进一步调整</span></div>
+    <div class="ctEnds"><span>0% 术前</span><button id="ctReference">50% 参考</button><span>200% 上限</span></div>
+    <div id="ctAngleGuide" hidden>
+     <p>弧形修整改变下颌后下缘的转角，宽度单独控制左右收放。</p>
+     <div class="ctRow"><button data-ct-view="left">侧面看弧度</button><button data-ct-view="front">正面看宽度</button></div>
+    </div>
     <div id="ctMotion"></div>
     <div class="ctRow"><button id="ctBrush">局部擦除</button><button id="ctUndo">撤销擦除</button></div>
     <div id="ctBrushOptions" hidden>

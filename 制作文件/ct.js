@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id)
 const fmt=v=>Number(v.toFixed(2))
 const modes={
  cheek:{title:'颧骨颧弓',controls:[['lateral','颧部宽度',-4]]},
- angle:{title:'下颌角',controls:[['lateral','下颌宽度',-5]]},
+ angle:{title:'下颌角',controls:[['arc','弧形修整',8,0],['lateral','下颌宽度',-5]]},
  jaw:{title:'正颌',controls:[['upper','上颌前后',3],['lower','下颌前后',-3]]},
  chin:{title:'颏成形',controls:[['forward','下巴前后',4],['length','下巴长度',0]]}
 }
@@ -203,17 +203,23 @@ export function createCT(rendering){
  $('ctSkin').onclick=()=>selectLayer('skin')
  $('ctBone').onclick=()=>selectLayer('bone')
  for(const el of choices)el.onclick=()=>selectMode(el.dataset.ctMode)
- for(const el of dialog.querySelectorAll('[data-ct-view]'))el.onclick=()=>scene.view(el.dataset.ctView)
+ for(const el of dialog.querySelectorAll('[data-ct-view]'))el.onclick=()=>{
+  const focus=!!el.closest('#ctAngleGuide')
+  scene.view(el.dataset.ctView,focus)
+  if(focus&&innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
+ }
  $('ctOverview').onclick=()=>scene.view('oblique')
  function selectMode(key){
   stop()
   setBrush(false)
   mode=key
+  if(mode!=='angle'&&!$('ctAngleGuide').hidden)scene.view('oblique')
   const config=modes[mode]
   settings={mode}
   for(const [name,,value] of config.controls)settings[name]=value
   for(const el of choices)el.setAttribute('aria-pressed',el.dataset.ctMode===key)
   $('ctTitle').textContent=config.title+'模拟'
+  $('ctAngleGuide').hidden=mode!=='angle'
   $('ctDirections').innerHTML=mode==='chin'?['前移','后移','缩短','延长'].map((name,i)=>'<button data-ct-direction="'+i+'">'+name+'</button>').join(''):''
   for(const el of $('ctDirections').children)el.onclick=()=>{
    stop()
@@ -231,13 +237,12 @@ export function createCT(rendering){
   brushButtons()
  }
  function controls(){
-  $('ctMotion').innerHTML=modes[mode].controls.map(([name,label])=>slider('ct-'+name,label,-10,10,settings[name],.5)).join('')
+  $('ctMotion').innerHTML=modes[mode].controls.map(([name,label,,min=-10])=>slider('ct-'+name,label,min,10,settings[name],.5)).join('')
   for(const [name] of modes[mode].controls){
    const input=$('ct-'+name)
    input.oninput=()=>{
     stop()
     settings[name]=+input.value
-    input.nextElementSibling.textContent=input.value+' mm'
     directions()
     scene.prepare(settings)
     adjust(+$('ctAmount').value)
@@ -252,6 +257,9 @@ export function createCT(rendering){
  function adjust(value){
   $('ctAmount').value=value
   $('ctPercent').textContent=value+'%'
+  for(const [name] of modes[mode].controls){
+   $('ct-'+name).nextElementSibling.textContent=fmt(settings[name]*value/100)+' mm'
+  }
   scene.update(value)
   $('ctBrush').disabled=value===0
   if(!value&&brush)setBrush(false)

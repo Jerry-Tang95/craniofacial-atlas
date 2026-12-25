@@ -8,7 +8,7 @@ const bell=t=>Math.exp(-t*t)
 // contour controls, not osteotomies or estimates of a treatment response.
 export function displacement(vertices,frame,settings,skin){
  const {x:mid,z:base,width,depth,front,back,face,chin,division}=frame
- const {mode,lateral=0,upper=0,lower=0,forward=0,length=0}=settings
+ const {mode,lateral=0,arc=0,upper=0,lower=0,forward=0,length=0}=settings
  const result=new Float32Array(vertices.length)
  const scale=skin ? .76 : 1
  const spread=skin?1.26:1
@@ -23,10 +23,19 @@ export function displacement(vertices,frame,settings,skin){
    const depthWeight=bell((y-front-depth*.56)/(depth*.67*spread))
    result[i]=sign*lateral*side*vertical*depthWeight*scale
   }else if(mode==='angle'){
-   const side=smooth((lateralDistance-width*.21)/(width*.25))
+   // Round the posterior corner in profile. The lower rim rises toward
+   // the back while the posterior edge moves forward near the corner.
+   const side=smooth((lateralDistance-width*.21)/(width*.18))
+   const rear=(back-y)/depth
+   const along=smooth(1-rear/(.67*spread))
+   const rim=1-smooth((z-width*.12)/(width*.44*spread))
+   const below=smooth((z+width*.18)/(width*.25))
+   const corner=side*along*rim*below*scale
+   result[i+2]=arc*corner
+   result[i+1]=-arc*.72*corner*smooth(1-rear/(.38*spread))
    const vertical=bell((z-width*.28)/(width*.29*spread))
    const depthWeight=bell((y-back+depth*.17)/(depth*.58*spread))
-   result[i]=sign*lateral*side*vertical*depthWeight*scale
+   result[i]=sign*lateral*side*vertical*depthWeight*below*scale
   }else if(mode==='chin'){
    const center=bell((vertices[i]-chin.x)/(width*.33*spread))
    const vertical=bell((z-width*.11)/(width*.2*spread))
@@ -39,7 +48,8 @@ export function displacement(vertices,frame,settings,skin){
    const side=1-smooth((lateralDistance-width*.39)/(width*.34))
    const transition=smooth((z-height+width*.07)/(width*.14))
    const limit=1-smooth((z-height-width*.12)/(width*.33))
-   result[i+1]=-(upper*transition*limit+lower*(1-transition))*depthWeight*side*scale
+   const below=smooth((z+width*.22)/(width*.22))
+   result[i+1]=-(upper*transition*limit+lower*(1-transition))*depthWeight*side*below*scale
   }
  }
  return result
