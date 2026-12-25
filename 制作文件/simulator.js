@@ -54,7 +54,10 @@ function makeEar(side){
   const lobe=gauss(v+22,6.8)
   const relief=4.2*rim+3.4*fold+2.6*bridge+4.2*tragus+2.8*antiTragus
                -3.2*bowl-1.6*canal-2.6*groove+1.6*lobe
-  const depth=out*6.4+front*(relief*(1-.48*ramp(u,1,10))-3.6*hollow-2.8*canal-1.65*fossa)
+  // Taper the lateral projection where the lower helix meets the lobule.
+  // Keep the side profile (u, v) and the inner folds in place.
+  const lowerRim=ramp(v,-27,-18)*(1-ramp(v,-18,5))*(1-ramp(u,-8,0))
+  const depth=out*6.4+front*(relief*(1-.48*ramp(u,1,10))-3.6*hollow-2.8*canal-1.65*fossa-3.5*lowerRim)
   position.setXYZ(i,side*(x+depth)-.65,82+v,-10+u)
   const light=1-front*(.22*bowl+.32*hollow+.36*canal+.32*groove+.26*fossa)
   colors.set([light,light*(.95-.12*bowl),light*(.93-.13*bowl)],i*3)
