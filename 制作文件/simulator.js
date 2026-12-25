@@ -14,6 +14,40 @@ const reference=50
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const gauss=(v,w)=>Math.exp(-v*v/w/w)
 const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
+function makeEar(side){
+ const geo=new T.SphereGeometry(1,64,48)
+ const p=geo.attributes.position
+ const colors=new Float32Array(p.count*3)
+ for(let i=0;i<p.count;i++){
+  const u=p.getZ(i),v=p.getY(i),out=p.getX(i)
+  const radius=Math.hypot(u,v)
+  const z=-13+u*(17.8+3*v)-4*v
+  const y=82+30*v
+  const shell=out>0?1:0
+  const rim=gauss(radius-.88,.105)*ramp(v,-.72,-.36)
+  const bowl=gauss(u-.12,.33)*gauss(v+.08,.32)
+  const fold=gauss(u+.37-.5*v*v,.13)*ramp(v,-.55,-.23)*(1-ramp(v,.55,.84))
+  const fork=gauss(u+.28-.98*(v-.18),.12)*ramp(v,.1,.26)*(1-ramp(v,.48,.69))
+  const tragus=gauss(u-.57,.17)*gauss(v+.12,.17)
+  const lobe=gauss(v+.75,.21)
+  const relief=4.2*rim+4.7*fold+3.2*fork+4.1*tragus+2*lobe-5.3*bowl
+  const x=70+.10*(y-82)-.25*(z+13)+out*8+shell*relief
+  p.setXYZ(i,side*x-.65,y,z)
+  const shade=1-.46*bowl*shell-.18*gauss(radius-.68,.1)*shell
+  colors.set([shade,shade*(.9-.1*bowl),shade*(.87-.11*bowl)],i*3)
+ }
+ if(side<0){
+  const index=geo.index
+  for(let i=0;i<index.count;i+=3){
+   const a=index.getX(i)
+   index.setX(i,index.getX(i+1))
+   index.setX(i+1,a)
+  }
+ }
+ geo.setAttribute('color',new T.BufferAttribute(colors,3))
+ geo.computeVertexNormals()
+ return geo
+}
 export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty,closePanels,mobile}){
  const root=new T.Group()
  root.visible=false
@@ -22,18 +56,49 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  heads.forEach(m=>root.add(m))
  const skinMat=new T.MeshStandardMaterial({color:0xf0b89a,roughness:.79,side:T.DoubleSide,vertexColors:true})
  skinMat.onBeforeCompile=shader=>{
-  shader.vertexShader='varying vec3 skinPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n skinPos=position;')
+  shader.vertexShader='attribute vec3 restPoint; varying vec3 skinPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n skinPos=restPoint;')
   shader.fragmentShader='varying vec3 skinPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float grain=fract(sin(dot(floor(skinPos*2.6),vec3(12.9898,78.233,34.975)))*43758.5453);
    diffuseColor.rgb*=.97+.05*grain;
+   // Anchor both contours to the original facial surface throughout deformation.
+   float x=abs(skinPos.x+.65), y=skinPos.y;
+   float t=clamp((x-14.)/42.,0.,1.);
+   float arch=118.25+2.8*sin(t*3.65)-2.2*t*t;
+   float width=3.65*(1.-smoothstep(.48,1.,t))+.32;
+   float strands=sin(x*2.25-y*1.4+sin(y*.65+x*.35));
+   float browEdge=abs(y-arch)-width-.07*strands;
+   float brow=(1.-smoothstep(-.95,.95,browEdge))*smoothstep(13.,19.,x)
+             *(1.-smoothstep(52.,56.,x))*smoothstep(48.,64.,skinPos.z);
+   vec3 brown=vec3(.045,.025,.017)*(.98+.18*strands);
+   diffuseColor.rgb=mix(diffuseColor.rgb,brown,brow*.93);
+   float u=clamp(x/25.4,0.,1.);
+   float line=35.4+.65*sin(u*6.28)-.75*u;
+   float upper=42.8-1.85*exp(-x*x/13.)-8.*pow(u,1.85);
+   float lower=27.1+7.55*pow(u,2.1);
+   float edgeDistance=max(max(y-upper,lower-y),x-25.4);
+   float lip=(1.-smoothstep(-.7,.85,edgeDistance))*smoothstep(68.,75.,skinPos.z);
+   float crease=1.-smoothstep(.1,.68,abs(y-line));
+   vec3 red=mix(vec3(.49,.145,.13),vec3(.39,.105,.09),smoothstep(-.3,.3,y-line));
+   red*=1.-.62*crease;
+   red+=.027*exp(-(y-31.)*(y-31.)/2.56)*(1.-u);
+   diffuseColor.rgb=mix(diffuseColor.rgb,red*diffuseColor.rgb/vec3(.87,.48,.34),lip);
    float edge=smoothstep(-34.,-15.,skinPos.y);
    diffuseColor.rgb*=.38+edge*.62;`)
  }
- const colors={2812:0x39271f,2813:0x302925,2814:0xb65c58,1289:0xf6eee7,1297:0x4c3020,1340:0xf6eee7,1348:0x4c3020,1317:0xf9f5ee,1368:0xf9f5ee}
+ const colors={2813:0x302925,1289:0xf6eee7,1297:0x4c3020,1340:0xf6eee7,1348:0x4c3020,1317:0xf9f5ee,1368:0xf9f5ee}
  const nodes=[]
+ const earMaterial=new T.MeshStandardMaterial({color:0xf0b89a,roughness:.79,vertexColors:true})
+ const ears=[-1,1].map(side=>{
+  const geo=makeEar(side)
+  return heads.map(head=>{
+   const ear=new T.Mesh(geo,earMaterial)
+   head.add(ear)
+   return ear
+  })
+ })
  const parameters=['颧骨外扩','下颌角外扩','上颌前后','下颌前后','前牙垂直重叠','下巴前后','下巴长度']
  for(const id of Object.keys(byId)){
-  if(!/^\d+$/.test(id))continue
+  if(!/^\d+$/.test(id)||id==='2812'||id==='2814')continue
   const ref=byId[id],skin=skinIds.includes(id)
   const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):ref.material.clone()
   if(!skin){mat.onBeforeCompile=ref.material.onBeforeCompile;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
@@ -54,6 +119,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   }
   const items=heads.map(head=>{
    const geo=ref.geometry.clone()
+   if(id==='2810')geo.setAttribute('restPoint',ref.geometry.attributes.position)
    const mesh=new T.Mesh(geo,mat)
    head.add(mesh)
    return mesh
@@ -82,7 +148,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  const skin=nodes.find(n=>n.id==='2810')
  const originalTint=skin.items[0].geometry.attributes.color.array
  const mask=new Float32Array(skin.ref.geometry.attributes.position.count)
- const lipMask=new Float32Array(byId['2814'].geometry.attributes.position.count)
+ const lipVertices=[]
+ const rest=skin.ref.geometry.attributes.position
+ for(let i=0;i<rest.count;i++){
+  if(Math.abs(rest.getX(i)+.65)<15&&rest.getY(i)>=28&&rest.getY(i)<=42&&rest.getZ(i)>78)lipVertices.push(i)
+ }
  const maxDepth=12
  let radius=32,intensity=5
  const ray=new T.Raycaster()
@@ -98,7 +168,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    tint.setXYZ(i,originalTint[j]*(1-a),originalTint[j+1]*(1-a)+a*1.1,originalTint[j+2]*(1-a)+a*1.4)
   }
   tint.needsUpdate=true
-  const depth=Math.max(...mask,...lipMask)
+  const depth=Math.max(...mask)
   if($('brushDepth'))$('brushDepth').textContent=depth.toFixed(1)+' mm'
   if($('undo'))$('undo').disabled=!history.length
   if($('clearBrush'))$('clearBrush').disabled=!depth
@@ -118,8 +188,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    }
    return max-min
   })
-  const lipMeshes=nodes.find(n=>n.id==='2814').items
-  const lips=lipMeshes.map(mesh=>mesh.geometry.boundingBox.max.z)
+  const lips=skin.items.map(mesh=>Math.max(...lipVertices.map(i=>mesh.geometry.attributes.position.getZ(i))))
   if(preset===7){
    const positions=skin.items.map(mesh=>{
     const p=mesh.geometry.attributes.position
@@ -147,6 +216,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   output.innerHTML='<span>参考模型 · 术前 → 术后示意</span>'+(preset===0?row('面中部宽度',widths(66,82)):preset===1?row('下脸宽度',widths(17,28)):preset===6?row('面中部宽度',widths(66,82))+row('下脸宽度',widths(17,28))+'<div>唇部前缘变化<b>'+Math.abs(lips[0]-lips[1]).toFixed(1)+' mm</b></div>':row('前牙重叠',heads.map((h,i)=>nodes.find(n=>n.id==='1258').items[i].geometry.boundingBox.max.y-nodes.find(n=>n.id==='1265').items[i].geometry.boundingBox.min.y)))
  }
  function update(){
+  for(const pair of ears)for(const ear of pair)ear.visible=display===0
   const shape=values.join(',')
   for(const {id,items,ref,skin,weights} of nodes){
    for(let side=0;side<2;side++){
@@ -156,7 +226,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     mesh.visible=display===0?skin:display===1?!skin:isDental
     if(preset===7&&display===1)mesh.visible=key==='lower'||isDental
     if(key==='gum'&&!showGum)mesh.visible=false
-    if(!mesh.visible&&!['2810','2814','1258','1265'].includes(id))continue
+    if(!mesh.visible&&!['2810','1258','1265'].includes(id))continue
     if(!side&&mesh.userData.shape===shape)continue
     mesh.userData.shape=shape
     const g=mesh.geometry,buf=g.attributes.position,base=ref.geometry.attributes.position
@@ -175,8 +245,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
       dz=(a*.48*weights[w]+c*weights[w+2]+d*weights[w+3])*r
       dy=-e*weights[w+4]*r
       if(id==='1289'||id==='1340')dz+=.65
-      if(side&&(id==='2810'||id==='2814')){
-       const depth=id==='2810'?mask[i]:lipMask[i]
+      if(id==='2810'&&z>72&&y>25&&y<45){
+       dz+=1.6*gauss(x+.65,15)*(gauss(y-31,3.4)+.65*gauss(y-39,3.2))
+      }
+      if(side&&id==='2810'){
+       const depth=mask[i]
        if(depth){
         const lateral=ramp(Math.abs(x),14,56)
         const forward=1-lateral
@@ -276,7 +349,6 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   }
   amount=reference
   mask.fill(0)
-  lipMask.fill(0)
   history=[]
   playing=0
   paint(false)
@@ -339,15 +411,13 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   }
   if(id==='undo'&&history.length){
    const old=history.pop()
-   mask.set(old.skin)
-   lipMask.set(old.lip)
+   mask.set(old)
    updateBrush()
    update()
   }
   if(id==='clearBrush'){
    saveStroke()
    mask.fill(0)
-   lipMask.fill(0)
    updateBrush()
    update()
   }
@@ -362,7 +432,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  }
  let down=false,stroke=null
  function saveStroke(){
-  history.push({skin:mask.slice(),lip:lipMask.slice()})
+  history.push(mask.slice())
   if(history.length>30)history.shift()
   return history.at(-1)
  }
@@ -374,23 +444,20 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   cursor.style.width=cursor.style.height=2*r*rect.height/(camera.top-camera.bottom)*camera.zoom*heads[1].scale.x+'px'
   const point=new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height)
   ray.setFromCamera(point,camera)
-  const lip=nodes.find(n=>n.id==='2814').items[1]
   const mesh=skin.items[1]
-  const hit=ray.intersectObjects([mesh,lip])[0]
+  const hit=ray.intersectObject(mesh)[0]
   const local=hit&&mesh.worldToLocal(hit.point)
   const valid=local&&local.y>=-5&&local.y<100&&local.z>0
   cursor.style.display=valid?'block':'none'
   if(!valid||!down)return
   if(!stroke)stroke=saveStroke()
-  for(const [part,field,previous] of [[mesh,mask,stroke.skin],[lip,lipMask,stroke.lip]]){
-   const v=part.geometry.attributes.position
-   for(let i=0;i<v.count;i++){
-    const y=v.getY(i)
-    const dist=Math.hypot(v.getX(i)-local.x,y-local.y,v.getZ(i)-local.z)
-    if(dist>=r)continue
-    const weight=(1-ramp(dist,0,r))*ramp(y,-12,8)*(1-ramp(y,84,102))
-    field[i]=Math.max(field[i],Math.min(maxDepth,previous[i]+intensity*weight))
-   }
+  const v=mesh.geometry.attributes.position
+  for(let i=0;i<v.count;i++){
+   const y=v.getY(i)
+   const dist=Math.hypot(v.getX(i)-local.x,y-local.y,v.getZ(i)-local.z)
+   if(dist>=r)continue
+   const weight=(1-ramp(dist,0,r))*ramp(y,-12,8)*(1-ramp(y,84,102))
+   mask[i]=Math.max(mask[i],Math.min(maxDepth,stroke[i]+intensity*weight))
   }
   updateBrush()
   update()
