@@ -53,7 +53,10 @@ def targets(data):
   cheek='3287' if s==1 else '3392'
   shoot('liftUpper'+str(s)+'_30',['liftCheek_'+cheek,'lift_'+id],[[s*100,y,z] for y,z in [(76,51),(71,52),(63,55),(59,56)]],[-s,0,0],[0,2.4,0])
   shoot('liftLower'+str(s),['liftRamus_'+str(s),'liftBody'],[[s*100,31,z] for z in [22,28,35,39]],[-s,0,0])
-  shoot('frontUpper'+str(s),['frontBase_'+id,'frontMove_'+id],[[s*14,y,100] for y in [72,68,61,57]],[0,0,-1],[0,0,-4.2])
+  # Bridge the lateral corner of the anterior segment, from the fixed
+  # maxilla toward the repositioned tooth-bearing segment.
+  points=[(29.5,68),(25.5,65.5),(18.8,61.5),(12.7,60.7)]
+  shoot('frontUpper'+str(s),['frontBase_'+id,'frontMove_'+id],[[s*x,y,100] for x,y in points],[0,0,-1],[0,0,-4.2])
   shoot('frontLower'+str(s),['frontBase_3289','frontMove_3289'],[[s*100,10,z] for z in [47,50.5,56,59]],[-s,0,0],[0,0,-4.2])
   id='3287' if s==1 else '3392'
   shoot('upper'+str(s)+'_30',[id+'a',id+'b'],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(62,53)]],[-s,0,0],[0,0,2.4])
