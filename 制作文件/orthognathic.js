@@ -6,40 +6,6 @@ export const upperLift=new T.Vector3(0,2.4,0)
 export const lowerSetback=new T.Vector3(0,2.4,-2.4)
 export const frontSetback=new T.Vector3(0,0,-6.4)
 
-// A continuous teaching marker over the first premolar region. The two
-// longitudinal edges follow the facial surface, including the crown gap.
-export function createPremolarGuide(scene){
- const rows=[
-  [3,18,12],[8,20,13],[15,22,16],[21,23,19],[26,24,21],
-  [31,24,21],[34,28,25],[40,29,25],[46,29,25],[52,29,25],
-  [58,29,23],[65.5,30,21]
- ]
- const material=new T.MeshStandardMaterial({
-  color:0xf58b42,emissive:0xff762a,emissiveIntensity:.23,roughness:.8,side:T.DoubleSide
- })
- const guides=[-1,1].map(side=>{
-  const points=[],indices=[]
-  for(const [i,[y,rear,front]] of rows.entries()){
-   const z=59.4+(y-3)*.012
-   const offset=side*1.35-.65
-   points.push(side*rear+offset,y,z,side*front+offset,y,z+6.8)
-   if(i){
-    const a=(i-1)*2
-    indices.push(a,a+1,a+2,a+1,a+3,a+2)
-   }
-  }
-  const geometry=new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  const guide=new T.Mesh(geometry,material)
-  guide.visible=false
-  scene.add(guide)
-  return guide
- })
- return visible=>{for(const guide of guides)guide.visible=visible}
-}
-
 // Blend the anterior edge into the stationary chin at its lower border.
 // The correction fades out below the tooth sockets and the fixation points.
 export function blendChin(mesh,progress){
