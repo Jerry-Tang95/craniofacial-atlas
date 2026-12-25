@@ -14,27 +14,48 @@ const reference=50
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const gauss=(v,w)=>Math.exp(-v*v/w/w)
 const ramp=(v,a,b)=>T.MathUtils.smoothstep(v,a,b)
+// Local ear coordinates run towards the nose (u) and upwards (v).
+// The outer rim, inner folds and concha share a single continuous surface.
 function makeEar(side){
- const geo=new T.SphereGeometry(1,64,48)
- const p=geo.attributes.position
- const colors=new Float32Array(p.count*3)
- for(let i=0;i<p.count;i++){
-  const u=p.getZ(i),v=p.getY(i),out=p.getX(i)
-  const radius=Math.hypot(u,v)
-  const z=-13+u*(17.8+3*v)-4*v
-  const y=82+30*v
-  const shell=out>0?1:0
-  const rim=gauss(radius-.88,.105)*ramp(v,-.72,-.36)
-  const bowl=gauss(u-.12,.33)*gauss(v+.08,.32)
-  const fold=gauss(u+.37-.5*v*v,.13)*ramp(v,-.55,-.23)*(1-ramp(v,.55,.84))
-  const fork=gauss(u+.28-.98*(v-.18),.12)*ramp(v,.1,.26)*(1-ramp(v,.48,.69))
-  const tragus=gauss(u-.57,.17)*gauss(v+.12,.17)
-  const lobe=gauss(v+.75,.21)
-  const relief=4.2*rim+4.7*fold+3.2*fork+4.1*tragus+2*lobe-5.3*bowl
-  const x=70+.10*(y-82)-.25*(z+13)+out*8+shell*relief
-  p.setXYZ(i,side*x-.65,y,z)
-  const shade=1-.46*bowl*shell-.18*gauss(radius-.68,.1)*shell
-  colors.set([shade,shade*(.9-.1*bowl),shade*(.87-.11*bowl)],i*3)
+ const geo=new T.SphereGeometry(1,96,80)
+ const position=geo.attributes.position
+ const colors=new Float32Array(position.count*3)
+ const curve=points=>new T.SplineCurve(points.map(([x,y])=>new T.Vector2(x,y))).getPoints(30)
+ const ridge=(u,v,points,width)=>{
+  let distance=Infinity
+  for(let j=1;j<points.length;j++){
+   const {x:a,y:b}=points[j-1],{x:c,y:d}=points[j]
+   const dx=c-a,dy=d-b
+   const t=T.MathUtils.clamp(((u-a)*dx+(v-b)*dy)/(dx*dx+dy*dy),0,1)
+   distance=Math.min(distance,Math.hypot(u-a-t*dx,v-b-t*dy))
+  }
+  return gauss(distance,width)
+ }
+ const helix=curve([[7,5],[11,11],[10,18],[6,23],[-2,26],[-10,23],[-15,17],[-17,7],[-16,-3],[-13,-13],[-9,-18]])
+ const antihelix=curve([[-9,-11],[-10,-4],[-8,3],[-7,10],[-5,15],[-2,20]])
+ const crus=curve([[-7,9],[-3,11],[3,12]])
+ const root=curve([[10,9],[7,6],[4,5],[-1,4]])
+ for(let i=0;i<position.count;i++){
+  const a=position.getZ(i),b=position.getY(i),out=position.getX(i)
+  const v=30*b
+  const u=a*(16.6+2.9*b)-3.8*b-1.5
+  const x=68.4+.13*v-.18*u
+  const front=ramp(out,.04,.48)
+  const rim=ridge(u,v,helix,3.15)
+  const fold=Math.max(ridge(u,v,antihelix,3.5),ridge(u,v,crus,2.6))
+  const bridge=ridge(u,v,root,2.7)
+  const tragus=gauss(u-8.6,3.6)*gauss(v+5.2,4.6)
+  const antiTragus=gauss(u+1.7,3.7)*gauss(v+12,3.2)
+  const bowl=gauss(u-1,8.5)*gauss(v+2.3,10.5)
+  const canal=gauss(u-5.4,3.2)*gauss(v+3.9,3.1)
+  const groove=gauss(u+13,3)*gauss(v-5,14)
+  const lobe=gauss(v+22,6.8)
+  const relief=4.2*rim+3.4*fold+2.6*bridge+3.6*tragus+2.8*antiTragus
+               -3.2*bowl-1.6*canal-1.5*groove+1.6*lobe
+  const depth=out*6.4+relief*front*(1-.48*ramp(u,1,10))
+  position.setXYZ(i,side*(x+depth)-.65,82+v,-10+u)
+  const light=1-front*(.34*bowl+.44*canal+.19*groove+.12*gauss(v-16,3)*gauss(u,5))
+  colors.set([light,light*(.95-.12*bowl),light*(.93-.13*bowl)],i*3)
  }
  if(side<0){
   const index=geo.index
@@ -102,6 +123,22 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const ref=byId[id],skin=skinIds.includes(id)
   const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):ref.material.clone()
   if(!skin){mat.onBeforeCompile=ref.material.onBeforeCompile;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
+  if(id==='2813'){
+   mat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 scalp;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n scalp=position;')
+    shader.fragmentShader='varying vec3 scalp;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+     // Follow the upper ear contour and leave the sideburn in front of it.
+     float h=(scalp.y-82.)/30.;
+     float width=17.5+3.*h;
+     float u=(scalp.z+11.5+3.8*h)/width;
+     float border=length(vec2(u,h));
+     float earGap=1.12+.12*smoothstep(-.1,1.,h);
+     earGap+=.018*sin(scalp.z*1.9+scalp.y*1.2);
+     if(abs(scalp.x+.65)>55.&&border<earGap)discard;
+     float fade=smoothstep(earGap,earGap+.18,border);
+     diffuseColor.rgb=mix(vec3(.22,.12,.085),diffuseColor.rgb,fade);`)
+   }
+  }
   if(id==='1289'||id==='1340'){
    mat.roughness=.22
    mat.onBeforeCompile=shader=>{
