@@ -65,7 +65,7 @@ with sync_playwright() as pw:
  click('#compare')
  assert '观察下巴' in p.inner_text('#info')
  click('#compare')
- assert '固定与复查' in p.inner_text('#info')
+ assert '即时固定' in p.inner_text('#info')
  click('#risk')
  assert '牙根损伤' in p.inner_text('#modal')
  click('#close')

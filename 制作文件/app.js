@@ -130,35 +130,47 @@ for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(mo
  m.userData.separate=key==='skull'?vec(center.x*.65,Math.max(12,(center.y-98)*.8),center.z*.55):key==='face'?vec(side*35,3,36):key==='upper'?vec(side*18,-16,26):key==='lower'?vec(0,-56,6):vec(center.x*.75,group==='up'?-28:-44,group==='up'?54:42)
  if(id==='3395')m.userData.separate.x=0
 }
-// The two mental foramina are offset on the reference mandible (3289).
+// Surface landmarks on the reference mandible (3289) and maxillae (3269/3375).
 const mentalExit={1:[21.62,14.28,57.12],'-1':[-22.95,14.28,57.1]}
+const infraExit={1:[26.8,71.3,58.79],'-1':[-28.2,71.3,58.67]}
+const mandibularEntry={1:[36.82,44.6,11.7],'-1':[-38.17,44.6,11.7]}
 for(const s of [-1,1]){
  function branch(kind,r,points){
   const curve=new T.CatmullRomCurve3(points.map(([x,y,z])=>vec(x*s,y,z)))
   const g=new T.TubeGeometry(curve,Math.max(18,points.length*7),r,10,false)
   const m=add(new T.Mesh(g,mat.nerve),'nerve',kind+s+'_'+parts.length,kind==='infra'?'up':'down')
   m.userData.kind=kind
+  m.userData.rest=g.attributes.position.array.slice()
   m.userData.separate=vec(s*24,kind==='infra'?-12:-49,18)
   m.renderOrder=4
  }
- branch('nerve',1.12,[[22,105,1],[24,88,3],[31,69,10],[35,53,14],[37,43,17],[37,34,19],[35,26,23],[31,19,30],[26,14,39],[21,11,48],[18,9,54]])
+ const entry=s*mandibularEntry[s][0]
  const [exitX,exitY,exitZ]=mentalExit[s]
  const x=s*exitX
+ const split=[x-1.7,8.5,54]
+ branch('nerve',1.05,[[22,105,1],[24,88,3],[31,69,10],[33,52,11],[entry,44.6,11.7],[entry+1,41,13],[37,35,17],[35,30,22],[32,23,28],[30,19,31],[28,15,35],[26,12,39],[24,10,43],[22,8.5,47],[20,7.5,51],split])
  const outlet=[x+2,15.2,59.2],lip=[x+4,17.4,62.5]
- branch('mental',.97,[[18,9,54],[x-1.5,13.6,55.6],[x,exitY,exitZ],outlet,lip,[x+1,24,69]])
+ branch('mental',.97,[split,[x-1.2,12.4,55.6],[x,exitY,exitZ],outlet,lip,[x+1,24,69]])
  branch('mental',.56,[outlet,[x+3,10,62],[24,6,67],[20,4,72]])
  branch('mental',.48,[lip,[28,20,63],[28,26,65]])
  branch('mental',.53,[lip,[22,22,69],[15,25,76],[8,26,80]])
- branch('nerve',.6,[[18,9,54],[14,8,59],[8,6,64],[3,5,66]])
- branch('lingual',.95,[[24,88,3],[28,69,14],[30,52,22],[28,40,29],[25,32,35],[19,26,42],[14,23,52],[10,23,58]])
- branch('lingual',.47,[[19,26,42],[12,24,41],[7,26,45]])
- branch('infra',1.05,[[20,100,0],[23,94,18],[25,91,35],[27,89,49],[27,86,60],[26,83,66],[25,79,68]])
- branch('infra',.62,[[25,79,68],[23,70,72],[19,62,77],[12,56,82]])
- branch('infra',.56,[[25,79,68],[30,77,69],[36,74,68]])
- branch('infra',.5,[[26,83,66],[22,87,71],[20,94,74]])
- branch('infra',.56,[[25,79,68],[20,77,71],[15,72,74]])
- for(const [x,y,z] of [[31,19,30],[26,14,39],[21,11,48],[18,9,54],[11,7,61],[5,6,65]]){
-  branch('nerve',.38,[[x,y,z],[x-1,y+5,z+2],[x-2,y+10,z+3]])
+ const canine=[14,6,61.6],lateral=[10,6,63.2],central=[5,6.3,64.6]
+ branch('nerve',.6,[split,[16,6.1,58.5],canine,lateral,central,[2,6.5,65.6]])
+ branch('lingual',.95,[[24,88,3],[26,69,12],[26,47,16],[25,37,20],[22,32,27],[19,27,34],[15,24,42],[11,22,50],[8,22,55]])
+ branch('lingual',.47,[[15,24,42],[12,24,41],[7,26,45]])
+ const ix=s*infraExit[s][0],io=[ix,71.3,infraExit[s][2]],fan=[ix,71,64]
+ branch('infra',1.05,[[20,100,0],[23,94,18],[ix,83,31],[ix,80,42],[ix,78,50],[ix,76,53],[ix,73,56.5],io,fan])
+ branch('infra',.62,[fan,[23,65,71],[19,59,77],[12,56,82]])
+ branch('infra',.56,[fan,[32,72,66],[36,74,68]])
+ branch('infra',.5,[fan,[24,79,69],[20,87,74]])
+ branch('infra',.56,[fan,[21,73,70],[15,72,74]])
+ const offset=s===1?0:1.35
+ for(const [start,root] of [
+  [[30,19,31],[28.5,22.6,31.9]],[[26,12,39],[23.7,17.2,44.1]],
+  [[22,8.5,47],[20.9,10.6,48.8]],[split,[17.2,10.2,54.2]],
+  [canine,[11.1,5.3,58.8]],[lateral,[4.4,6.5,61.2]],[central,[1.3,6.2,60.6]]
+ ]){
+  branch('nerve',.38,[start,[root[0]+offset,root[1],root[2]]])
  }
 }
 const plates=buildPlates(scene,anchors)
@@ -290,6 +302,20 @@ function setTransparency(material,key,ghost){
  material.side=ghost?T.FrontSide:T.DoubleSide
  material.needsUpdate=true
 }
+function followJawNerve(p,shift){
+ const {rest,kind}=p.userData
+ const position=p.geometry.attributes.position
+ if(p.userData.shift===shift)return
+ p.userData.shift=shift
+ for(let i=0;i<position.count;i++){
+  const y=rest[3*i+1],z=rest[3*i+2]
+  if(kind==='infra')position.setZ(i,z+shift*T.MathUtils.clamp((76-y)/8,0,1))
+  else position.setY(i,y-shift*T.MathUtils.clamp((z+2.4-8)/37,0,1))
+ }
+ position.needsUpdate=true
+ p.geometry.computeBoundingSphere()
+ p.geometry.computeBoundingBox()
+}
 function model(){
  updateReference()
  if(mode===4)return
@@ -334,12 +360,18 @@ function model(){
   if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
   if(p.children.length)p.children[0].visible=step===2
   const pos=separate.clone().multiplyScalar(spread)
+  if(key==='nerve'){
+   const fixed=mode&&step===4
+   const shift=kind==='infra'?(fixed&&activeUpper()?2.4:0):(fixed&&activeLower()&&!back?1.15:0)
+   followJawNerve(p,shift)
+  }
   if(mode&&step>=3){
+   if(activeUpper()&&kind==='infra'&&step===3)pos.z+=2.4*movement
    if(id.startsWith('angle')&&id.split('_').length===3)pos.add(vec(id.endsWith('-1')?-19:19,-15,-4).multiplyScalar(movement))
-   if(activeUpper()&&group==='up'&&(key!=='upper'||id.endsWith('b')))pos.z+=2.4*movement
+   if(activeUpper()&&group==='up'&&key!=='nerve'&&(key!=='upper'||id.endsWith('b')))pos.z+=2.4*movement
    if(activeLower()&&group==='down'&&!id.startsWith('ramus')&&!id.startsWith('post')){
     pos.z+=(back?-2.4:2.4)*movement
-    if(!back&&proc===2&&key!=='lower')pos.y-=movement*1.15
+    if(!back&&proc===2&&key!=='lower'&&key!=='nerve')pos.y-=movement*1.15
    }
    if(proc===4&&id.endsWith('d'))pos.x-=Math.sign(p.geometry.boundingBox.min.x)*3*movement
    if(proc===5&&(id==='chinsegment'||id==='chinshort'))pos.add(chinOffset())
@@ -350,6 +382,9 @@ function model(){
  for(const [key,material] of Object.entries(mat)){
   setTransparency(material,key,xray&&key!=='nerve')
  }
+ setTransparency(cap,'lower',xray)
+ setTransparency(highlight,'lower',xray)
+ setTransparency(graftMaterial,'lower',xray)
  for(const p of plates){
   const {up,cheek,chin,direction}=p.userData
   const active=chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
@@ -449,7 +484,7 @@ function pick(key,id=''){
   spread=0
   if(['infra','lingual','nerve'].includes(key)){
    orient(-1,'lower')
- if(key==='nerve'||key==='lingual'){
+   if(key==='nerve'||key==='lingual'){
     tween.target.set(0,54,25)
     tween.zoom=1.65
     if(key==='lingual')tween.b.setFromUnitVectors(vec(0,0,1),vec(.35,-.83,.45).normalize())
@@ -644,19 +679,27 @@ function pins(){
  if(mode&&proc===5){
   items.splice(0,items.length,['chin','颏部',[0,3,70],-1],['teeth','下前牙',[side*6,26,76],1])
   if(shown('nerve'))items.push(['mental','颏神经',mentalExit[side],1])
- }else if(!mode&&selected==='mental'&&shown('nerve')){
-  items.splice(0,items.length,['mental','颏神经',mentalExit[side],1])
- }else if(shown('nerve'))items.push(['nerve','下牙槽神经',[side*35,36,19],1],['infra','眶下神经',[side*26,83,66],-1])
+ }else if(!mode&&shown('nerve')&&['mental','infra','lingual','nerve'].includes(selected)){
+  const landmarks={mental:mentalExit[side],infra:infraExit[side],lingual:[side*19,27,34],nerve:mandibularEntry[side]}
+  items.splice(0,items.length,[selected,details[selected][0],landmarks[selected],1])
+ }else if(shown('nerve')){
+  if(!mode||proc!==1&&proc!==4)items.push(['nerve','下牙槽神经',mandibularEntry[side],1])
+  if(!mode||proc===1||proc===3||proc===4)items.push(['infra','眶下神经',infraExit[side],-1])
+ }
  const placed=[]
  box.innerHTML=''
  for(const [key,title,position,dir,id] of items){
-  if(!shown(layerOf(key))||mobile()&&items.length>3&&!['angle','upper','nerve'].includes(key))continue
+  if(!shown(layerOf(key))||mobile()&&items.length>3&&!['angle','upper','nerve','infra'].includes(key))continue
   if(mode&&key==='angle'&&step===4)continue
   const world=vec(...position)
   if(id)world.add(byId[id].position)
-  if(mode&&step>=3&&key==='upper')world.z+=2.4*movement
+  if(mode&&step>=3&&key==='upper')world.z+=step===4?1.2:2.4*movement
   if(mode&&step>=3&&key==='lower')world.z+=(back?-2.4:2.4)*movement
-  if(mode&&proc===4&&step>=3)world.x-=3*side*movement
+  if(mode&&step>=3&&activeLower()&&key==='nerve')world.z+=(back?-2.4:2.4)*movement
+  if(mode&&step===4&&activeLower()&&!back&&key==='nerve')world.y-=1.15*(world.z-8)/37
+  if(mode&&step>=3&&activeUpper()&&key==='infra')world.z+=step===4?2.4*(76-world.y)/8:2.4*movement
+  if(!mode&&layerOf(key)==='nerve')world.add(vec(side*24,key==='infra'?-12:-49,18).multiplyScalar(spread))
+  if(mode&&proc===4&&step>=3&&key!=='infra')world.x-=3*side*movement
   if(mode&&proc===5&&step>=3&&key==='chin')world.add(chinOffset())
   if(mode&&key==='angle'&&step===3)world.add(vec(19*side,-15,-4).multiplyScalar(movement))
   const p=world.clone().project(camera)
