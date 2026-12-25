@@ -140,7 +140,7 @@ export function createScene({boneMaterial},onEdit){
   height=canvas.clientHeight-(vertical?48:0)
   if(!width||height<=0)return
   const w=vertical?width:width/2,h=vertical?height/2:height
-  const scale=span*.61/Math.min(w,h)
+  const scale=span*(vertical?.73:.61)/Math.min(w,h)
   camera.left=-scale*w;camera.right=scale*w
   camera.top=scale*h;camera.bottom=-scale*h
   camera.updateProjectionMatrix()

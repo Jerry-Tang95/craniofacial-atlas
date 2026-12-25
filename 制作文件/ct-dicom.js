@@ -4,11 +4,13 @@ import openJPEG from '@cornerstonejs/codec-openjpeg/decodewasmjs'
 import charLS from '@cornerstonejs/codec-charls/decodewasmjs'
 import jpegWasm from '@cornerstonejs/codec-openjpeg/decodewasm'
 import lsWasm from '@cornerstonejs/codec-charls/decodewasm'
+import jpeg12 from '@cornerstonejs/codec-libjpeg-turbo-12bit/wasmjs'
+import jpeg12Wasm from './node_modules/@cornerstonejs/codec-libjpeg-turbo-12bit/dist/libjpegturbo12wasm.wasm'
 
 const prefix='1.2.840.10008.1.2'
 const codecs=new Map([
  ['', '原始'],['.1','原始'],['.2','大端'],['.5','RLE'],
- ['.4.57','JPEG 无损'],['.4.70','JPEG 无损'],['.4.80','JPEG-LS'],
+ ['.4.51','JPEG 12 位'],['.4.57','JPEG 无损'],['.4.70','JPEG 无损'],['.4.80','JPEG-LS'],
  ['.4.81','JPEG-LS'],['.4.90','JPEG 2000'],['.4.91','JPEG 2000']
 ])
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0)
@@ -38,9 +40,10 @@ function readHeader(ds,file){
  const common={uid,file,format,width,height,modality,bits,stored,signed,photo,
   study:ds.string('x0020000d'),reference:ds.string('x00200052'),
   number:ds.string('x00200011'),kernel:ds.string('x00181210'),
-  loss:ds.string('x00282110')==='01'||['.4.81','.4.91'].includes(format),
+  loss:ds.string('x00282110')==='01'||['.4.51','.4.81','.4.91'].includes(format),
   count,instance:ds.string('x00080018')}
  check(codecs.has(format),'暂不支持此压缩编码，请导出未压缩或无损 DICOM')
+ check(format!=='.4.51'||stored===12,'此 JPEG 扩展序列需要 12 位灰度')
  check(width>0&&height>0&&width<=4096&&height<=4096&&Number.isInteger(count)&&count>0&&count<=8192,'影像尺寸异常')
  check(ds.uint16('x00280002')===1&&/^MONOCHROME[12]$/.test(photo)&&bits===16&&stored>0&&stored<=16&&
   ds.uint16('x00280102')===stored-1&&[0,1].includes(signed),'需要 16 位单通道灰度 CT 影像')
@@ -66,7 +69,7 @@ function validate(frames){
  const x=orientation.slice(0,3),y=orientation.slice(3),z=cross(x,y)
  check(Math.abs(dot(x,y))<.001&&[x,y,z].every(a=>Math.abs(dot(a,a)-1)<.002),'切片方向异常')
  check(frames.length>=3,'切片数不足，无法重建')
- check(frames.length*width*height<=100000000,'序列超过 1 亿体素，请选择较小的重建序列')
+ check(frames.length*width*height<=2000000000,'序列超过 20 亿体素，请选择较小的重建序列')
  for(const f of frames){
   check(['width','height','modality','study','reference','photo','hu'].every(k=>f[k]===first[k])&&
    near(f.spacing,spacing,.0001)&&near(f.orientation,orientation,.0001),'序列内尺寸、方向或坐标系不一致')
@@ -86,6 +89,21 @@ function validate(frames){
   hu:first.hu,loss:frames.some(f=>f.loss),inverse:first.photo==='MONOCHROME1'}
 }
 
+async function header(file){
+ const limit=32*1024*1024
+ let size=Math.min(file.size,512*1024)
+ while(true){
+  const bytes=new Uint8Array(await file.slice(0,size).arrayBuffer())
+  try{
+   const ds=dicom.parseDicom(bytes,{untilTag:'x7fe00010'})
+   if(ds.elements.x7fe00010||size===file.size)return ds
+  }catch(error){
+   if(size===file.size||size>=limit)throw error
+  }
+  check(size<limit,'DICOM 文件头过大')
+  size=Math.min(file.size,limit,size*4)
+ }
+}
 export async function indexFiles(files,progress){
  const groups=new Map()
  let skipped=0
@@ -93,8 +111,7 @@ export async function indexFiles(files,progress){
   if(i%12===0)progress('识别影像 '+(i+1)+' / '+files.length)
   let uid
   try{
-   const bytes=new Uint8Array(await file.arrayBuffer())
-   const ds=dicom.parseDicom(bytes,{untilTag:'x7fe00010'})
+   const ds=await header(file)
    uid=ds.string('x0020000e')
    const frames=readHeader(ds,file)
    if(!frames){skipped++;continue}
@@ -145,6 +162,19 @@ async function compressed(ds,pixel,f){
  else throw Error('多帧压缩数据缺少帧索引')
  if(f.format==='.5')return rle(bytes,f.width*f.height)
  if(['.4.57','.4.70'].includes(f.format))return new Uint8Array(new Decoder().decompress(bytes.buffer,bytes.byteOffset,bytes.length))
+ if(f.format==='.4.51'){
+  modules.jpeg12??=jpeg12({wasmBinary:jpeg12Wasm})
+  const lib=await modules.jpeg12
+  const decoder=new lib.JPEGDecoder()
+  try{
+   decoder.getEncodedBuffer(bytes.length).set(bytes)
+   decoder.decode()
+   const info=decoder.getFrameInfo()
+   check(info.width===f.width&&info.height===f.height&&info.componentCount===1&&info.bitsPerSample===12,'JPEG 图像尺寸或位深不符')
+   const result=decoder.getDecodedBuffer()
+   return new Uint8Array(result.buffer,result.byteOffset,result.byteLength).slice()
+  }finally{decoder.delete()}
+ }
  const ls=f.format.startsWith('.4.8')
  modules[ls]??=ls?charLS({wasmBinary:lsWasm}):openJPEG({wasmBinary:jpegWasm})
  const lib=await modules[ls]
@@ -159,31 +189,56 @@ async function compressed(ds,pixel,f){
 }
 export async function decodeSeries(group,progress){
  const {frames,info}=group
- const count=info.size[0]*info.size[1]
- const pixels=new Float32Array(count*frames.length)
+ const [width,height,depth]=info.size
+ const count=width*height
+ // Average complete source blocks, keeping only the reduced volume and one slice.
+ let factor=1
+ while(Math.ceil(width/factor)*Math.ceil(height/factor)*Math.ceil(depth/factor)>100000000)factor++
+ const size=info.size.map(n=>Math.ceil(n/factor))
+ const spacing=info.spacing.map(n=>n*factor)
+ const plane=size[0]*size[1]
+ const pixels=new Float32Array(plane*size[2])
+ const sums=factor>1?new Float64Array(plane):null
+ const weights=factor>1?new Uint32Array(plane):null
  let current,ds,low=Infinity,high=-Infinity
  for(const [i,f] of frames.entries()){
-  if(i%8===0)progress('解码切片 '+(i+1)+' / '+frames.length)
+  if(i%8===0)progress('解码切片 '+(i+1)+' / '+frames.length+(factor>1?' · 分块降采样 ×'+factor:''))
   if(current!==f.file){
    current=f.file
-   ds=dicom.parseDicom(new Uint8Array(await current.arrayBuffer()))
+   const large=current.size>256*1024*1024
+   check(!large||['','.1','.2'].includes(f.format),'单个压缩文件超过 256 MB，请导出为分片序列')
+   ds=large?await header(current):dicom.parseDicom(new Uint8Array(await current.arrayBuffer()))
   }
   const pixel=ds.elements.x7fe00010
-  const raw=pixel.encapsulatedPixelData?await compressed(ds,pixel,f):
-   ds.byteArray.subarray(pixel.dataOffset+f.frame*count*2,pixel.dataOffset+(f.frame+1)*count*2)
+  const offset=pixel.dataOffset+f.frame*count*2
+  const raw=pixel.encapsulatedPixelData?await compressed(ds,pixel,f):current.size>256*1024*1024?
+   new Uint8Array(await current.slice(offset,offset+count*2).arrayBuffer()):ds.byteArray.subarray(offset,offset+count*2)
   check(raw.length===count*2,'第 '+(i+1)+' 层像素数据长度错误')
   const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
   const mask=2**f.stored-1,sign=2**(f.stored-1)
   for(let j=0;j<count;j++){
    let value=view.getUint16(j*2,f.format!=='.2')&mask
    if(f.signed&&value>=sign)value-=mask+1
-   if(value===f.padding){pixels[i*count+j]=NaN;continue}
+   if(value===f.padding){
+    if(!sums)pixels[i*count+j]=NaN
+    continue
+   }
    value=value*f.slope+f.intercept
-   pixels[i*count+j]=value
+   if(sums){
+    const cell=Math.floor(Math.floor(j/width)/factor)*size[0]+Math.floor((j%width)/factor)
+    sums[cell]+=value
+    weights[cell]++
+   }else pixels[i*count+j]=value
    low=Math.min(low,value)
    high=Math.max(high,value)
   }
+  if(sums&&((i+1)%factor===0||i+1===depth)){
+   const offset=Math.floor(i/factor)*plane
+   for(let j=0;j<plane;j++)pixels[offset+j]=weights[j]?sums[j]/weights[j]:NaN
+   sums.fill(0)
+   weights.fill(0)
+  }
  }
  check(Number.isFinite(low)&&high>low,'灰度范围异常，无法重建')
- return {...info,pixels,low,high}
+ return {...info,sourceSize:info.size,size,spacing,factor,pixels,low,high}
 }

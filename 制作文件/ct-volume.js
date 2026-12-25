@@ -104,6 +104,8 @@ export function skinLabels(grid,threshold,frame,hu){
  if(soft<bone*.6)return null
  filterComponents(mask,w,h,1)
  const {x,z,width,front,depth}=frame
+ // A truncated midface cannot provide a continuous external face surface.
+ if(origin[2]+step*(d-2)<frame.division+80)return null
  const inGrid=(v,axis)=>Math.round((v-origin[axis])/step)
  const floor=Math.max(1,inGrid(z-width*.22,2))
  const top=Math.min(d-2,inGrid(z+width*1.18,2))

@@ -156,7 +156,8 @@ export function createCT(rendering){
   $('ctImport').hidden=true
   $('ctReplace').hidden=false
   $('ctWork').hidden=false
-  $('ctMeta').textContent=volume.size.join(' × ')+' · '+volume.spacing.map(fmt).join(' × ')+' mm'+(volume.loss?' · 有损影像':'')
+  const resolution=volume.factor>1?' · 分块降采样 ×'+volume.factor+' → '+volume.size.join(' × '):''
+  $('ctMeta').textContent=volume.sourceSize.join(' × ')+resolution+' · '+volume.spacing.map(fmt).join(' × ')+' mm'+(volume.loss?' · 有损影像':'')
   const unit=volume.hu?' HU':''
   const min=Math.floor(volume.low),max=Math.ceil(volume.high)
   const threshold=volume.hu?Math.min(max-1,Math.max(min,300)):Math.round(min+(max-min)*.38)
@@ -180,7 +181,7 @@ export function createCT(rendering){
   $('ctSkin').disabled=$('ctBone').disabled=true
   $('ctTitle').textContent='重建影像'
   $('ctAvailability').textContent=''
-  send('build',{volume:refresh?volume:null,quality:target,threshold:+$('ctLevel').value,filter:$('ctFilter').checked},data=>{
+  send('build',{refresh,quality:target,threshold:+$('ctLevel').value,filter:$('ctFilter').checked},data=>{
    quality=target
    qualityStep=fmt(data.step)
    frame=data.frame

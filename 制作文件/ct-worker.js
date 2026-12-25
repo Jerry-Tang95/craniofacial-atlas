@@ -3,7 +3,7 @@ import {indexFiles,decodeSeries} from './ct-dicom.js'
 import {gridFor,boneLabels,skinLabels,surface} from './ct-volume.js'
 import {faceFrame} from './ct-auto.js'
 
-let series,grid,hu
+let series,grid,volume
 const progress=text=>postMessage({type:'progress',text})
 self.onmessage=async ({data})=>{
  const {type,id}=data
@@ -17,13 +17,13 @@ self.onmessage=async ({data})=>{
    })
    postMessage({id,options,skipped:result.skipped})
   }else if(type==='decode'){
-   const volume=await decodeSeries(series[data.index],progress)
-   hu=volume.hu
+   volume=await decodeSeries(series[data.index],progress)
    grid=null
-   postMessage({id,volume},[volume.pixels.buffer])
+   const {size,sourceSize,spacing,factor,hu,low,high,loss}=volume
+   postMessage({id,volume:{size,sourceSize,spacing,factor,hu,low,high,loss}})
   }else if(type==='build'){
-   const {volume,threshold,quality}=data
-   if(volume){
+   const {threshold,quality}=data
+   if(data.refresh||!grid){
     progress('按患者坐标重采样')
     grid=gridFor(volume,quality)
    }
@@ -33,9 +33,9 @@ self.onmessage=async ({data})=>{
    const bone=surface(grid,labels,threshold)
    if(!bone.faces.length)throw Error('没有可显示的骨面，请检查阈值')
    let skin=null
-   if(frame&&hu){
+   if(frame&&volume.hu){
     progress('检查面部软组织覆盖范围')
-    const outside=skinLabels(grid,threshold,frame,hu)
+    const outside=skinLabels(grid,threshold,frame,volume.hu)
     if(outside)skin=surface(grid,outside,-350,true)
    }
    const buffers=[bone,skin].filter(Boolean).flatMap(m=>[m.vertices.buffer,m.faces.buffer])
