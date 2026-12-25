@@ -1,256 +1,222 @@
+
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {MeshBVH} from 'three-mesh-bvh'
-import {teachingPlates} from './ct-fixation.js'
+import {displacement} from './ct-morph.js'
 
-const vector=p=>new T.Vector3(...p)
-const colors=[0xe48a52,0xe68667]
-const dispose=obj=>obj.traverse(o=>{
- o.geometry?.dispose()
- o.material?.dispose()
-})
-function bone(data,index,boneMaterial){
- const geometry=new T.BufferGeometry()
- geometry.setAttribute('position',new T.BufferAttribute(data.vertices,3))
- geometry.setIndex(new T.BufferAttribute(data.faces,1))
- geometry.computeVertexNormals()
- geometry.computeBoundingBox()
- const material=boneMaterial(index?colors[index-1]:0xe3cfb6)
- const mesh=new T.Mesh(geometry,material)
- if(index){
-  const lines=[]
-  const {faces,seams,vertices}=data
-  for(let i=0;i<faces.length;i+=3){
-   const a=faces[i],b=faces[i+1],c=faces[i+2]
-   if(seams[a]+seams[b]+seams[c]!==2)continue
-   for(const v of [a,b,c])if(seams[v])lines.push(vertices[v*3],vertices[v*3+1],vertices[v*3+2])
+function geometry(data){
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(data.vertices,3))
+ geo.setIndex(new T.BufferAttribute(data.faces,1))
+ geo.computeVertexNormals()
+ geo.computeBoundingBox()
+ geo.computeBoundingSphere()
+ return geo
+}
+function layer(data,material){
+ const original=geometry(data)
+ const adjusted=original.clone()
+ const before=new T.Mesh(original,material)
+ const after=new T.Mesh(adjusted,material)
+ const base=original.attributes.position.array
+ const position=adjusted.attributes.position
+ const mask=new Float32Array(position.count)
+ const history=[]
+ let field=null,stroke=null
+ return {before,after,base,mask,history,
+  prepare(frame,settings,skin){
+   field=frame?displacement(base,frame,settings,skin):null
+  },
+  update(amount){
+   if(!field)return
+   const dest=position.array
+   for(let i=0;i<mask.length;i++){
+    const t=amount*(1-mask[i])
+    const j=i*3
+    dest[j]=base[j]+field[j]*t
+    dest[j+1]=base[j+1]+field[j+1]*t
+    dest[j+2]=base[j+2]+field[j+2]*t
+   }
+   position.needsUpdate=true
+   adjusted.computeVertexNormals()
+   adjusted.computeBoundingBox()
+   adjusted.computeBoundingSphere()
+  },
+  begin(){stroke=null},
+  paint(point,radius){
+   let changed=false
+   const pos=position.array
+   for(let i=0;i<mask.length;i++){
+    const j=i*3
+    const a=pos[j]-point.x,b=pos[j+1]-point.y,c=pos[j+2]-point.z
+    const dist=a*a+b*b+c*c
+    if(dist>=radius*radius)continue
+    const f=1-Math.sqrt(dist)/radius
+    const value=f*f*(3-2*f)
+    if(value<=mask[i])continue
+    if(!stroke){
+     stroke=mask.slice()
+     history.push(stroke)
+     if(history.length>12)history.shift()
+    }
+    mask[i]=value
+    changed=true
+   }
+   return changed
+  },
+  dispose(){
+   original.dispose()
+   adjusted.dispose()
+   material.dispose()
   }
-  const boundary=new T.BufferGeometry()
-  boundary.setAttribute('position',new T.Float32BufferAttribute(lines,3))
-  mesh.add(new T.LineSegments(boundary,new T.LineBasicMaterial({color:0xffc085,transparent:true,opacity:.9,depthWrite:false})))
  }
- return mesh
 }
-function hardware(a,b){
- const group=new T.Group()
- const length=a.distanceTo(b)
- const bar=new T.Mesh(new T.BoxGeometry(2.4,length,.7),new T.MeshStandardMaterial({color:0x94b7d3,metalness:.55}))
- bar.position.copy(a).lerp(b,.5)
- bar.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),b.clone().sub(a).normalize())
- group.add(bar)
- for(const end of [a,b]){
-  const head=new T.Mesh(new T.SphereGeometry(1.45,12,8),bar.material.clone())
-  head.position.copy(end)
-  group.add(head)
- }
- return group
-}
-export function createScene(extent,locate,{boneLighting,boneMaterial}){
+export function createScene({boneMaterial},onEdit){
  const canvas=document.getElementById('ctCanvas')
  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
  renderer.setPixelRatio(Math.min(1.6,devicePixelRatio))
+ renderer.autoClear=false
  const scene=new T.Scene()
  const root=new T.Group()
  root.rotation.x=-Math.PI/2
- scene.add(root)
+ scene.add(root,new T.HemisphereLight(0xfff9ee,0xb9c6db,.94))
+ for(const [color,power,x,y,z] of [[0xfff0df,2.4,-75,130,105],[0xfff9ee,1.1,110,65,50],[0xc4e4ff,2.6,-100,55,-100]]){
+  const light=new T.DirectionalLight(color,power)
+  light.position.set(x,y,z)
+  scene.add(light)
+ }
  const camera=new T.OrthographicCamera(-1,1,1,-1,.1,4000)
- const composer=boneLighting(renderer,scene,camera)
  const orbit=new OrbitControls(camera,canvas)
- orbit.minZoom=.35
- orbit.maxZoom=12
- orbit.enableDamping=false
+ orbit.minZoom=.55
+ orbit.maxZoom=6
+ orbit.zoomSpeed=.8
  const ray=new T.Raycaster()
- const marker=new T.Mesh(new T.SphereGeometry(1.6,12,8),new T.MeshBasicMaterial({color:0x47ffea,depthTest:false}))
- marker.renderOrder=10
- root.add(marker)
- let meshes=[],ghosts=[],plates=[],bounds,box,original,span=2*Math.max(...extent),start,disposed=false
- let focus=null,automaticPlates=null,flight,settle
+ const layers={}
+ let current,frame,amount=0,brush=false,radius=18,down=false,vertical=false
+ let width=0,height=0,span=1,center=new T.Vector3(),disposed=false
  function draw(){
-  if(disposed)return
-  clearTimeout(settle)
-  renderer.render(scene,camera)
-  settle=setTimeout(()=>{if(!disposed)composer.render()},100)
+  if(!current||disposed||!width||!height)return
+  const w=vertical?width:width/2,h=vertical?height/2:height
+  renderer.setScissorTest(false)
+  renderer.clear()
+  renderer.setScissorTest(true)
+  for(let i=0;i<2;i++){
+   const x=vertical?0:i*w,y=vertical?(1-i)*h:0
+   renderer.setViewport(x,y,w,h)
+   renderer.setScissor(x,y,w,h)
+   current.before.visible=!i
+   current.after.visible=!!i
+   renderer.render(scene,camera)
+  }
  }
  orbit.addEventListener('change',draw)
  function resize(){
-  const w=canvas.clientWidth,h=canvas.clientHeight
-  if(!w||!h)return
-  const scale=span*.65/Math.min(w,h)
+  width=canvas.clientWidth
+  vertical=innerWidth<=620
+  height=canvas.clientHeight-(vertical?48:0)
+  if(!width||height<=0)return
+  const w=vertical?width:width/2,h=vertical?height/2:height
+  const scale=span*.61/Math.min(w,h)
   camera.left=-scale*w;camera.right=scale*w
   camera.top=scale*h;camera.bottom=-scale*h
   camera.updateProjectionMatrix()
-  renderer.setSize(w,h,false)
-  composer.setSize(w,h)
+  renderer.setSize(width,canvas.clientHeight,false)
   draw()
  }
  const observer=new ResizeObserver(resize)
  observer.observe(canvas)
  function view(name){
-  cancelAnimationFrame(flight)
-  const dir={front:[0,0,1],left:[1,0,0],right:[-1,0,0],bottom:[0,-1,.001]}[name]
-  orbit.target.copy(focus?.point||bounds?.getCenter(new T.Vector3())||new T.Vector3())
-  camera.position.copy(orbit.target).addScaledVector(vector(dir).normalize(),800)
-  camera.zoom=focus?.zoom||1
+  const dir={front:[0,.01,1],left:[1,.01,0],right:[-1,.01,0],oblique:[.58,.02,1]}[name]
+  orbit.target.copy(center)
+  camera.position.copy(center).addScaledVector(new T.Vector3(...dir).normalize(),800)
+  camera.zoom=1
   camera.updateProjectionMatrix()
   orbit.update()
   draw()
  }
- function frame(procedure,step,animate){
-  cancelAnimationFrame(flight)
-  const stage=step>0
-  const dir=procedure==='chin'?(step===3?[1,.05,.32]:[.42,.025,1]):
-   procedure==='angle'?[.95,.08,.5]:procedure==='jaw'?[.79,.02,1]:[.5,.05,1]
-  let target=bounds.getCenter(new T.Vector3()),zoom=1
-  if(stage){
-   const box=new T.Box3()
-   for(const mesh of meshes.slice(1))box.union(mesh.geometry.boundingBox)
-   const center=box.getCenter(new T.Vector3())
-   const size=box.getSize(new T.Vector3())
-   const width=Math.max(size.x,size.y)
-   const distance=procedure==='chin'?Math.max(88,width*1.8):Math.max(131,width*1.36)
-   center.z+=procedure==='chin'?14:procedure==='angle'?10:4
-   target=root.localToWorld(center)
-   zoom=Math.min(3.5,span*1.3/distance)
-   if(step===1)zoom*=.86
-   if(procedure==='chin'&&step===4)zoom*=1.12
-  }
-  focus=stage?{point:target,zoom}:null
-  const initial=orbit.target.clone(),oldZoom=camera.zoom
-  const from=camera.position.clone().sub(initial).normalize()
-  const to=vector(dir).normalize()
-  const startTime=performance.now()
-  function tick(now){
-   const t=animate?Math.min(1,Math.max(0,(now-startTime)/650)):1
-   const q=t*t*(3-2*t)
-   orbit.target.lerpVectors(initial,target,q)
-   camera.position.copy(orbit.target).addScaledVector(from.clone().lerp(to,q).normalize(),800)
-   camera.zoom=oldZoom+(zoom-oldZoom)*q
-   camera.updateProjectionMatrix()
-   orbit.update()
-   if(t<1)flight=requestAnimationFrame(tick)
-   else draw()
-  }
-  tick(startTime)
- }
- orbit.addEventListener('start',()=>cancelAnimationFrame(flight))
- view('front')
  function clear(){
-  cancelAnimationFrame(flight)
-  focus=null
-  for(const item of [...meshes,...ghosts,...plates,box,automaticPlates]){
-   if(!item||item===original)continue
-   root.remove(item)
-   dispose(item)
+  for(const [key,item] of Object.entries(layers)){
+   root.remove(item.before,item.after)
+   item.dispose()
+   delete layers[key]
   }
-  meshes=[];ghosts=[];plates=[];box=null
-  automaticPlates=null
+  current=null
  }
  function load(data){
   clear()
-  if(data.length===1&&original){
-   root.remove(original)
-   dispose(original)
-   original=null
-  }
-  bounds=new T.Box3()
-  meshes=data.map((m,i)=>{
-   const mesh=bone(m,i,boneMaterial)
-   root.add(mesh)
-   bounds.union(mesh.geometry.boundingBox)
-   if(i){
-    const ghost=new T.Mesh(mesh.geometry,new T.MeshBasicMaterial({color:0x64e8d4,transparent:true,opacity:.21,depthWrite:false,side:T.FrontSide}))
-    ghost.renderOrder=8
-    ghost.visible=false
-    ghosts.push(ghost)
-    root.add(ghost)
-   }
-   return mesh
-  })
+  frame=data.frame
+  layers.bone=layer(data.bone,boneMaterial(0xe3cfb6))
+  if(data.skin)layers.skin=layer(data.skin,new T.MeshStandardMaterial({color:0xefb79a,roughness:.75,side:T.DoubleSide}))
+  const bounds=layers.bone.before.geometry.boundingBox.clone()
+  if(layers.skin)bounds.union(layers.skin.before.geometry.boundingBox)
   bounds.applyMatrix4(root.matrixWorld)
-  if(data.length===1)original=meshes[0]
-  else original.visible=false
+  center=bounds.getCenter(new T.Vector3())
   span=Math.max(...bounds.getSize(new T.Vector3()).toArray())
+  if(frame){
+   const size=bounds.getSize(new T.Vector3())
+   const focusY=frame.z+frame.width*.73
+   center.x=frame.x
+   center.y=focusY
+   span=Math.max(frame.width*1.98,size.x,size.z,2*(bounds.max.y-focusY))
+  }
   resize()
-  view('front')
+  view('oblique')
  }
- function cursor(point,region){
-  marker.position.copy(vector(point))
-  if(box){root.remove(box);dispose(box);box=null}
-  if(region){
-   const geometry=new T.BoxGeometry(region.width,region.depth,region.height)
-   box=new T.LineSegments(new T.EdgesGeometry(geometry),new T.LineBasicMaterial({color:0xffba74,transparent:true,opacity:.85,depthTest:false}))
-   geometry.dispose()
-   box.position.copy(vector(region.center))
-   root.add(box)
-  }
+ function select(key){
+  if(current)root.remove(current.before,current.after)
+  current=layers[key]
+  root.add(current.before,current.after)
+  current.update(amount)
   draw()
  }
- function display(step,offsets,ghost,anchors,removal){
-  for(const item of plates){root.remove(item);dispose(item)}
-  plates=[]
-  marker.visible=step<2
-  original.visible=step<2
-  if(box)box.visible=step===1
-  if(automaticPlates)automaticPlates.visible=step===4&&!removal
-  for(const [i,mesh] of meshes.entries()){
-   mesh.visible=mesh===original?step<2:step>=2&&(!i||!removal||step!==4)
-   mesh.position.set(0,0,0)
-   if(i){
-    mesh.material.color.set(step===4?0xe8cfb5:colors[i-1])
-    mesh.children[0].visible=step<4
-    if(step>=3)mesh.position.copy(vector(offsets[i-1]))
-    ghosts[i-1].visible=ghost&&step>=3
-    if(step===4&&!removal&&anchors[i-1]?.length===2){
-     const [a,b]=anchors[i-1]
-     const plate=hardware(vector(a),vector(b).add(mesh.position))
-     plates.push(plate)
-     root.add(plate)
-    }
-   }
-  }
+ function prepare(settings){
+  for(const [key,item] of Object.entries(layers))item.prepare(frame,settings,key==='skin')
+ }
+ function update(progress){
+  amount=progress/100
+  current.update(amount)
   draw()
  }
- function collision(offsets){
-  const positions=offsets?[new T.Vector3(),...offsets.map(vector)]:meshes.map(mesh=>mesh.position)
-  for(let i=1;i<meshes.length;i++){
-   const a=meshes[i]
-   for(let j=0;j<i;j++){
-    const b=meshes[j]
-    const delta=positions[i].clone().sub(positions[j])
-    if(delta.lengthSq()<.01)continue
-    b.geometry.boundsTree??=new MeshBVH(b.geometry)
-    const mat=new T.Matrix4().makeTranslation(...delta.toArray())
-    if(b.geometry.boundsTree.intersectsGeometry(a.geometry,mat))return true
-   }
-  }
-  return false
- }
- canvas.onpointerdown=e=>{start=[e.clientX,e.clientY]}
- canvas.onpointerup=e=>{
-  if(!start||Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>4)return
+ function paint(event){
+  if(!brush||!down||!current||amount===0)return
   const rect=canvas.getBoundingClientRect()
-  ray.setFromCamera({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height},camera)
-  const hit=ray.intersectObjects(original?.visible?[original]:meshes.filter(o=>o.visible),false)[0]
-  if(hit)locate(root.worldToLocal(hit.point).toArray(),Math.max(0,meshes.indexOf(hit.object)))
-  else locate(null)
+  const x=(event.clientX-rect.left)/width,y=(event.clientY-rect.top)/height
+  if(x<0||x>1||y<0||y>1||(!vertical&&x<.5)||(vertical&&y<.5))return
+  const point=new T.Vector2(vertical?x*2-1:x*4-3,vertical?3-y*4:1-y*2)
+  ray.setFromCamera(point,camera)
+  const hit=ray.intersectObject(current.after,false)[0]
+  if(!hit)return
+  if(current.paint(root.worldToLocal(hit.point),radius)){
+   update(amount*100)
+   onEdit()
+  }
  }
- function fix(regions,offsets){
-  if(automaticPlates){root.remove(automaticPlates);dispose(automaticPlates)}
-  automaticPlates=teachingPlates(meshes,regions,offsets)
-  automaticPlates.visible=false
-  root.add(automaticPlates)
-  return automaticPlates.children.length
+ canvas.onpointerdown=e=>{
+  if(!brush||!current)return
+  down=true
+  current.begin()
+  canvas.setPointerCapture(e.pointerId)
+  paint(e)
  }
- return {view,load,cursor,display,collision,fix,frame,dispose(){
-  disposed=true
-  clearTimeout(settle)
-  observer.disconnect()
-  canvas.onpointerdown=canvas.onpointerup=null
-  orbit.dispose()
-  clear()
-  if(original)dispose(original)
-  dispose(marker)
-  composer.dispose()
-  renderer.dispose()
- }}
+ canvas.onpointermove=paint
+ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{down=false}
+ return {load,select,prepare,update,view,
+  setBrush(on,size){brush=on;radius=size;down=false;orbit.enabled=!on;canvas.classList.toggle('painting',on)},
+  undo(){if(current.history.length)current.mask.set(current.history.pop());update(amount*100)},
+  history(){return current?.history.length||0},
+  clearBrush(all=false){
+   for(const item of all?Object.values(layers):[current]){
+    item.history.length=0
+    item.mask.fill(0)
+   }
+   if(!all)update(amount*100)
+  },
+  dispose(){
+   disposed=true
+   observer.disconnect()
+   orbit.dispose()
+   clear()
+   renderer.dispose()
+   canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null
+  }
+ }
 }

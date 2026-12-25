@@ -1,8 +1,9 @@
-import {indexFiles,decodeSeries} from './ct-dicom.js'
-import {gridFor,classify,surfaces,overlapsAfterMove} from './ct-volume.js'
-import {faceFrame,teachingPlan} from './ct-auto.js'
 
-let series,grid
+import {indexFiles,decodeSeries} from './ct-dicom.js'
+import {gridFor,boneLabels,skinLabels,surface} from './ct-volume.js'
+import {faceFrame} from './ct-auto.js'
+
+let series,grid,hu
 const progress=text=>postMessage({type:'progress',text})
 self.onmessage=async ({data})=>{
  const {type,id}=data
@@ -17,31 +18,28 @@ self.onmessage=async ({data})=>{
    postMessage({id,options,skipped:result.skipped})
   }else if(type==='decode'){
    const volume=await decodeSeries(series[data.index],progress)
+   hu=volume.hu
    grid=null
    postMessage({id,volume},[volume.pixels.buffer])
   }else if(type==='build'){
    const {volume,threshold,quality}=data
-   let regions=data.regions,offsets
    if(volume){
     progress('按患者坐标重采样')
     grid=gridFor(volume,quality)
    }
-   if(data.auto){
-    progress('识别颌面轮廓，估算教学演示区域')
-    const frame=faceFrame(grid,threshold,data.filter,data.auto.procedure,data.auto.parts)
-    const plan=teachingPlan(frame,data.auto.procedure,data.auto.parts)
-    regions=plan.regions
-    offsets=plan.offsets
+   progress('重建骨骼与颌面轮廓')
+   const labels=boneLabels(grid,threshold,data.filter)
+   const frame=faceFrame(grid,labels)
+   const bone=surface(grid,labels,threshold)
+   if(!bone.faces.length)throw Error('没有可显示的骨面，请检查阈值')
+   let skin=null
+   if(frame&&hu){
+    progress('检查面部软组织覆盖范围')
+    const outside=skinLabels(grid,threshold,frame,hu)
+    if(outside)skin=surface(grid,outside,-350,true)
    }
-   progress('分离骨段')
-   const {labels,counts,overlaps}=classify(grid,threshold,regions,data.filter)
-   if(overlaps)throw Error('骨段选区重叠，请缩小选区或修正边界')
-   if(counts.some(n=>n<8))throw Error('选区内骨量不足，请检查位置、截骨面和阈值')
-   progress('生成骨面和截骨边界')
-   const meshes=surfaces(grid,labels,threshold,regions.length+1)
-   if(!meshes[0].faces.length)throw Error('没有可显示的剩余骨面，请检查阈值和选区')
-   const blocked=!!data.auto&&overlapsAfterMove(grid,labels,offsets)
-   postMessage({id,meshes,blocked,counts,regions,offsets,step:grid.step},meshes.flatMap(m=>[m.vertices.buffer,m.faces.buffer,m.seams.buffer]))
+   const buffers=[bone,skin].filter(Boolean).flatMap(m=>[m.vertices.buffer,m.faces.buffer])
+   postMessage({id,bone,skin,frame,step:grid.step},buffers)
   }
  }catch(e){
   postMessage({id,error:e instanceof Error?e.message:'影像处理失败，请核对文件和编码'})

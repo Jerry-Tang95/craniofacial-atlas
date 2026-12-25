@@ -16,50 +16,42 @@
 #ctImport .ctRow{margin:18px 0}
 #ctOptions button{width:100%;justify-content:flex-start;text-align:left;white-space:normal;margin:7px 0}
 #ctOptions .ctError{padding:8px 0}
-#ctWork{flex:1;min-height:0;display:grid;grid-template-columns:clamp(225px,21vw,345px) minmax(0,1fr) 320px}
-#ctSlices,#ctControls{overflow:auto;scrollbar-width:thin;background:#121f2d;padding:14px}
-#ctSlices{display:flex;flex-direction:column;gap:7px}
-#ctPlanes{flex:1;min-height:360px;display:grid;grid-template-rows:repeat(3,1fr);gap:7px}
-.ctPlane{position:relative;background:#060c12;min-height:0;overflow:hidden;border-radius:7px}
-.ctPlane canvas{width:100%;height:100%;cursor:crosshair}
-.ctPlane span{position:absolute;top:5px;left:7px;color:#c8dbe6;font-size:11px;pointer-events:none;text-shadow:0 0 4px black}
-#ctSlices p{margin:0}
-#ctStage{position:relative;min-height:0;background:radial-gradient(ellipse,#344957,#13202b)}
-#ctCanvas{width:100%;height:100%}
-#ctViews{position:absolute;top:15px;left:0;right:0;justify-content:center;pointer-events:none}
-#ctViews button{pointer-events:auto}
-#ctMeasure{position:absolute;top:60px;left:14px;right:14px;pointer-events:none;white-space:pre-line;line-height:1.7;color:#e4f3fa;text-shadow:0 1px 3px #091216}
-#ctPlayback{position:absolute;bottom:14px;left:0;right:0;display:grid;justify-content:center;gap:8px;pointer-events:none}
-#ctPlayback button{pointer-events:auto}
-#ctSteps{display:flex;align-items:center;justify-content:center;gap:6px}
-#ctSteps button{font-size:12px;padding:6px 8px}
-.ctRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#ctSlices .ctRow{justify-content:space-between}
-#ctControls h3{margin:16px 0 9px;padding-top:12px;border-top:1px solid var(--border)}
-#ctControls select{width:100%}
-#ctControls .ctRow select{flex:1}
-#ctControls .ctRow{margin:8px 0}
-.ctSlider{display:grid;grid-template-columns:72px minmax(50px,1fr) 65px;gap:6px;align-items:center;padding:5px 0;font-size:12px}
-#ct input[type=range]{width:100%;margin:0;accent-color:var(--mint);height:22px}
-.ctSlider output{text-align:right;color:var(--mint);font-variant-numeric:tabular-nums}
-#ctControls label:not(.ctSlider){display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12px}
-#ctControls input[type=checkbox]{accent-color:var(--mint)}
-#ctControls p{margin:8px 0}
-#ctControls #ctMissing{color:#ffc18d;font-size:13px}
-#ctPending{width:100%;color:var(--mint);border-color:#62e6ce60}
-#ctControls [data-ct-part]{font-size:12px;padding-inline:8px}
-#ctControls #ctCheck{width:18px;height:18px;flex:none;cursor:pointer}
-#ctControls #ctCheck:disabled{cursor:not-allowed}
-#ctControls label:has(#ctCheck:enabled){cursor:pointer;min-height:34px;color:var(--mint)}
-#ctGuide summary{color:var(--mint);cursor:pointer;margin:14px 0 8px}
-#ctLesson .ctProgress{display:flex;gap:5px;margin-top:20px}
-#ctLesson .ctProgress i{height:4px;flex:1;background:#334759;border-radius:4px}
-#ctLesson .ctProgress .lit{background:var(--mint)}
-#ctLesson h3{border:0;color:#f4f7fb;font-size:17px;margin-top:10px;padding:0}
-#ctLesson p{line-height:1.8;font-size:13px}
-#ctStage{background:radial-gradient(ellipse 65% 82% at 48% 46%,#344957 0,#1e303f 49%,#101b28 100%)}
+
+#ctWork{flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr) 294px}
+#ctCases,#ctControls{overflow:auto;scrollbar-width:thin;background:#121f2d;padding:22px 17px}
+#ctScenarios{display:grid;gap:7px}
+#ctScenarios button{justify-content:flex-start;padding:12px 14px}
+#ctCases h3{margin:0 0 14px;color:#edf5fc;font-size:15px}
+#ctCases h3:not(:first-child){margin-top:25px}
+#ctCases .ctRow button{flex:1}
+#ctCases details{margin-top:20px;border-top:1px solid var(--border);padding-top:16px}
+#ctCases summary{color:var(--mint);cursor:pointer}
+#ctCases select,#ctRebuild,#ctPlay,#ctRestore,#ctClearBrush{width:100%;margin-top:9px}
+#ctStage{position:relative;min-height:0;overflow:hidden;background:radial-gradient(ellipse 75% 86% at 50% 46%,#344957 0,#1e303f 49%,#101b28 100%)}
 #ctStage:before{content:'';position:absolute;inset:0;background:radial-gradient(#c5dffb19 .8px,transparent 1px) 0 0/22px 22px;mask-image:linear-gradient(#0009,black,#0008);pointer-events:none}
-#ctControls .ctPrimary{flex:1}
+#ctCanvas{width:100%;height:100%}
+#ctCanvas.painting{cursor:crosshair}
+#ctCompare{position:absolute;inset:0;pointer-events:none;display:flex}
+#ctCompare b{flex:1;text-align:center;padding-top:20px;color:#d9e6ef;font-size:14px;text-shadow:0 1px 5px #0b141e}
+#ctCompare b+b{border-left:1px solid #ffffff24;color:var(--mint)}
+#ctViews{position:absolute;bottom:18px;left:0;right:0;justify-content:center;pointer-events:none}
+#ctViews button{pointer-events:auto;background:#122130e6}
+.ctRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#ctControls h2{font-size:20px;margin-bottom:18px}
+#ctControls .ctRow{margin:12px 0}
+#ctControls .ctRow button{flex:1;padding:7px 6px}
+#ctControls p,#ctCases p{margin:12px 0;line-height:1.7}
+#ctControls button.ctPrimary{margin-top:20px}
+.ctSlider{display:grid;grid-template-columns:70px minmax(40px,1fr) 54px;gap:5px;align-items:center;padding:7px 0;font-size:12px}
+#ct input[type=range]{width:100%;margin:0;accent-color:var(--mint);height:26px;cursor:pointer}
+#ct output{color:var(--mint);font-variant-numeric:tabular-nums;text-align:right}
+#ctCases label:not(.ctSlider){display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12px}
+#ctCases input[type=checkbox]{accent-color:var(--mint)}
+.ctAmount{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:22px;font-size:14px}
+.ctAmount input{grid-column:1/3}
+.ctEnds{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted)}
+#ctReference{padding:3px 7px;min-height:26px;font-size:12px}
+#ctMotion{padding:14px 0;margin-top:16px;border-block:1px solid var(--border)}
 #ctStatus{background:#101c28;min-height:32px;padding:7px 16px;color:var(--mint);text-align:center}
 #ct .ctError{color:#ffc18d}
 #ct footer{height:auto;min-height:32px;padding:5px 14px;color:#afc1d0;font-size:12px;justify-content:center;text-align:center}
@@ -73,30 +65,36 @@ body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 @media(min-width:821px) and (max-width:1090px){#ctOpen svg{display:none}body>header nav button{font-size:12px}}
 @media(min-width:821px) and (max-width:920px){.actions{gap:1px}.actions button{padding:5px}#ctOpen{font-size:12px}}
 @media(max-width:820px){body>header .actions button{padding:7px}#ctOpen{padding:7px 10px}}
-@media(max-width:380px){#ct header strong{font-size:12px}#ct header{gap:4px;padding-inline:6px}#ct button{padding-inline:6px}}
-@media(max-width:1000px){#ctWork{grid-template-columns:1fr 290px;grid-template-rows:minmax(320px,1fr) 220px;overflow:auto}
-#ctSlices{grid-column:1/3;grid-row:2;padding:8px;gap:4px}
-#ctPlanes{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr;min-height:120px}
-#ctSlices p{display:none}
-#ctControls{grid-column:2;grid-row:1}
-#ctStage{grid-column:1;grid-row:1}}
-@media(max-width:720px){
+
+@media(max-width:1080px){
+#ctWork{grid-template-columns:185px minmax(0,1fr) 247px}
+#ctCases,#ctControls{padding:16px 12px}
+#ctViews button{padding:5px 8px}
+}
+@media(max-width:900px){
+#ctWork{display:flex;flex-direction:column;overflow:auto}
+#ctStage{flex:none;order:-1;height:clamp(340px,56dvh,560px)}
+#ctCases,#ctControls{flex:none;overflow:visible;padding:14px 18px}
+#ctScenarios{grid-template-columns:repeat(4,1fr)}
+#ctScenarios button{justify-content:center;padding:8px 5px}
+#ctCases h3{font-size:14px;margin-bottom:8px}
+#ctCases h3:not(:first-child){margin-top:14px}
+#ctCases details{margin-top:12px;padding-top:10px}
+#ctControls{border-top:1px solid var(--border)}
+#ctControls h2{font-size:17px;margin-bottom:10px}
 #ct header{height:50px;gap:6px;padding:0 9px}
 #ct header strong{font-size:14px;margin-right:auto}
 #ct header span{display:none}
 #ct button{padding:5px 8px;font-size:12px}
-#ctWork{display:flex;flex-direction:column;overflow:auto}
-#ctStage{order:-1;flex:none;height:clamp(300px,46dvh,480px)}
-#ctStage:has(#ctPlayback:not([hidden])){height:clamp(365px,58dvh,540px)}
-#ctStage:has(#ctPlayback:not([hidden])) #ctCanvas{height:calc(100% - 92px)}
-#ctSlices{flex:none;height:205px}
-.ctPlane span{font-size:10px;top:2px;left:4px}
-#ctControls{flex:none;padding:12px 18px}
-#ctViews{top:6px}
-#ctMeasure{top:46px;font-size:11px}
-#ctPlayback{bottom:7px}
-#ctSteps{gap:3px}
-#ctSteps button{font-size:11px;padding:4px 6px}
+#ctViews{bottom:8px}
 #ctStatus,#ct footer{font-size:11px;padding:5px 10px}
+}
+@media(max-width:620px){
+#ctStage{height:clamp(420px,65dvh,650px)}
+#ctCompare{flex-direction:column;bottom:48px}
+#ctCompare b{padding-top:8px;font-size:12px}
+#ctCompare b+b{border-left:0;border-top:1px solid #ffffff24}
+#ctScenarios{grid-template-columns:repeat(2,1fr)}
 #ctOpen svg{display:none}
 }
+@media(max-width:380px){#ct header strong{font-size:12px}#ct header{gap:4px;padding-inline:6px}#ct button{padding-inline:6px}}

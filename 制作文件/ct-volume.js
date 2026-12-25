@@ -10,22 +10,6 @@ export function volumeSpace({size,axes,spacing}){
  }
  return {extent,indexOf}
 }
-export function contains(region,p){
- const [x,y,z]=p.map((v,i)=>v-region.center[i])
- if(Math.abs(x)>region.width/2||Math.abs(y)>region.depth/2||Math.abs(z)>region.height/2)return false
- let dist=z-region.offset-x*region.slopeX-y*region.slopeY
- if(region.shape==='jaw'&&p[2]<=region.division)return false
- if(region.shape==='chin')dist+=region.height*.26*(2*x/region.width)**2
- if(region.shape==='angle')dist=Math.max(dist,z-region.offset-1.05*y-region.depth*.18)
- if(region.profile){
-  const {y0,step,strip,side,base,ceiling}=region.profile
-  const row=strip[Math.round((p[1]-y0)/step)]
-  if(!row||side*(p[0]-region.midline)<row[0]||p[2]<base||p[2]>ceiling)return false
-  dist=p[2]-Math.min(ceiling,row[1]+region.height*.2)-region.offset-x*region.slopeX-y*region.slopeY
- }
- if(region.shape==='lower'&&y>0)dist+=Math.max(0,y-region.depth*.24)*.56
- return region.above?dist>=0:dist<=0
-}
 export function gridFor(volume,quality){
  const {extent}=volumeSpace(volume)
  const {size:[nx,ny,nz],pixels,spacing,axes}=volume
@@ -77,7 +61,7 @@ function component(labels,queue,start,w,h,label,mark=255){
  }
  return end
 }
-function filterComponents(labels,w,h){
+function filterComponents(labels,w,h,minimum){
  const queue=new Uint32Array(labels.length)
  let largest=0
  const sizes=[]
@@ -88,79 +72,64 @@ function filterComponents(labels,w,h){
   largest=Math.max(largest,count)
  }
  for(const [i,count] of sizes){
-  if(count>=largest*.025)continue
+  if(count>=largest*minimum)continue
   component(labels,queue,i,w,h,255,0)
  }
  for(let i=0;i<labels.length;i++)if(labels[i]===255)labels[i]=1
 }
-function keepConnected(labels,grid,region,label){
- const {size:[w,h],origin,step}=grid
- const center=region.center.map((v,i)=>Math.round((v-origin[i])/step))
- const start=center[0]+w*(center[1]+h*center[2])
- if(labels[start]!==label)throw Error(region.name+'的种子点未落在选区骨面上，请重新定位或取消连通筛选')
- const queue=new Uint32Array(labels.length)
- component(labels,queue,start,w,h,label)
- for(let i=0;i<labels.length;i++){
-  if(labels[i]===label)labels[i]=1
-  else if(labels[i]===255)labels[i]=label
- }
-}
-export function classify(grid,threshold,regions,filter){
- const {values,size:[w,h],origin,step}=grid
- const labels=new Uint8Array(values.length)
- for(let i=0;i<values.length;i++)if(values[i]>=threshold)labels[i]=1
- if(filter)filterComponents(labels,w,h)
- const counts=regions.map(()=>0)
- let overlaps=0
- for(const [r,region] of regions.entries()){
-  const label=r+2
-  const half=[region.width/2,region.depth/2,region.height/2]
-  const min=half.map((v,i)=>Math.max(1,Math.floor((region.center[i]-v-origin[i])/step)))
-  const max=half.map((v,i)=>Math.min(grid.size[i]-2,Math.ceil((region.center[i]+v-origin[i])/step)))
-  for(let z=min[2];z<=max[2];z++)for(let y=min[1];y<=max[1];y++)for(let x=min[0];x<=max[0];x++){
-   const i=x+w*(y+h*z)
-   if(!labels[i])continue
-   const p=[origin[0]+x*step,origin[1]+y*step,origin[2]+z*step]
-   if(!contains(region,p))continue
-   let selected=true
-   for(const brush of region.edits){
-    if(Math.hypot(...p.map((v,j)=>v-brush.center[j]))<=brush.radius)selected=brush.add
-   }
-   if(!selected)continue
-   if(labels[i]!==1){overlaps++;continue}
-   labels[i]=label
-  }
-  if(region.connected)keepConnected(labels,grid,region,label)
- }
- for(const v of labels)if(v>1)counts[v-2]++
- return {labels,counts,overlaps}
+
+export function boneLabels(grid,threshold,filter){
+ const labels=new Uint8Array(grid.values.length)
+ for(let i=0;i<labels.length;i++)if(grid.values[i]>=threshold)labels[i]=1
+ if(filter)filterComponents(labels,grid.size[0],grid.size[1],.025)
+ return labels
 }
 
-// Detect interior overlap as well as intersecting surfaces. Never fuse the
-// two outlines into a new mesh that could be read as a completed operation.
-export function overlapsAfterMove(grid,labels,offsets){
- const {size:[w,h,d],step}=grid
- const occupied=new Uint8Array(labels.length)
- const shifts=offsets.map(offset=>offset.map(v=>Math.round(v/step)))
- for(let i=0;i<labels.length;i++){
-  const part=labels[i]
-  if(!part)continue
-  let target=i
-  if(part>1){
-   const [dx,dy,dz]=shifts[part-2]
-   const x=i%w+dx,y=Math.floor(i/w)%h+dy,z=Math.floor(i/(w*h))+dz
-   if(x<=0||x>=w-1||y<=0||y>=h-1||z<=0||z>=d-1)return true
-   target=x+w*(y+h*z)
+// Keep the outside surface of the head. Air in the sinuses and the mouth
+// must not produce a second, internal face or a visible copy of the skull.
+export function skinLabels(grid,threshold,frame,hu){
+ const {values,size:[w,h,d],origin,step}=grid
+ if(!hu||!frame)return null
+ const limit=-350
+ let soft=0,bone=0
+ const mask=new Uint8Array(values.length)
+ for(let i=0;i<values.length;i++){
+  const v=values[i]
+  if(v>=limit){
+   mask[i]=1
+   if(v<threshold)soft++
+   else bone++
   }
-  if(occupied[target])return true
-  occupied[target]=1
  }
- return false
+ if(soft<bone*.6)return null
+ filterComponents(mask,w,h,1)
+ const {x,z,width,front,depth}=frame
+ const inGrid=(v,axis)=>Math.round((v-origin[axis])/step)
+ const floor=Math.max(1,inGrid(z-width*.22,2))
+ const top=Math.min(d-2,inGrid(z+width*1.18,2))
+ const start=Math.max(1,inGrid(x-width*.33,0)),end=Math.min(w-2,inGrid(x+width*.33,0))
+ const match=Math.min(h-2,inGrid(front+depth*.36,1))
+ let covered=0,total=0
+ for(let k=Math.max(floor,inGrid(z+width*.06,2));k<=top;k+=2){
+  for(let i=start;i<=end;i+=2){
+   let j=1
+   while(j<match&&!mask[i+w*(j+h*k)])j++
+   if(j===match)continue
+   total++
+   const index=i+w*(j+h*k)
+   if(j<3||!Number.isFinite(values[index-w])||values[index-w]>=limit)return null
+   if(values[index]<threshold)covered++
+  }
+ }
+ if(total<((end-start)*(top-floor))*.12||covered<total*.75)return null
+ const queue=new Uint32Array(mask.length)
+ component(mask,queue,0,w,h,0,255)
+ for(let i=0;i<mask.length;i++)mask[i]=mask[i]===255?0:1
+ return mask
 }
 
-// Surface nets. Each boundary cube contributes a vertex for each adjacent bone label.
-// The two sides of a cut share the same edge intersections.
-export function surfaces(grid,labels,threshold,parts){
+
+export function surface(grid,labels,threshold,skin=false){
  const {size:[w,h,d],origin,step,values}=grid
  const stride=[1,w,w*h]
  const offsets=Array.from({length:8},(_,i)=>(i&1)+((i>>1)&1)*w+(i>>2)*w*h)
@@ -168,58 +137,47 @@ export function surfaces(grid,labels,threshold,parts){
  for(let a=0;a<8;a++)for(let axis=0;axis<3;axis++){
   if(!(a&(1<<axis)))edges.push([a,a|(1<<axis),axis])
  }
- const meshes=Array.from({length:parts},()=>({vertices:[],faces:[],seams:[],cache:new Int32Array(w*h*2)}))
- const ids=new Uint8Array(8)
- const layer=w*h
- let total=0
+ const vertices=[],faces=[]
+ const layer=w*h,cache=new Int32Array(layer*2)
  for(let z=0;z<d-1;z++)for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){
   const i=x+w*(y+h*z),base=labels[i]
   let uniform=true
   for(let a=1;a<8;a++)if(labels[i+offsets[a]]!==base){uniform=false;break}
   if(uniform)continue
-  for(let a=0;a<8;a++)ids[a]=labels[i+offsets[a]]
-  for(let a=0;a<8;a++){
-   const label=ids[a]
-   if(!label||ids.indexOf(label)!==a)continue
-   const mesh=meshes[label-1]
-   const vertex=mesh.vertices.length/3
-   if(++total>1200000)throw Error('表面过于复杂，请提高骨阈值或选择快速预览')
-   mesh.cache[i%(2*layer)]=vertex
-   let sx=0,sy=0,sz=0,n=0,seam=false
-   for(const [u,v,axis] of edges){
-    if((ids[u]===label)===(ids[v]===label))continue
-    if(ids[u]&&ids[v])seam=true
-    const lo=values[i+offsets[u]],hi=values[i+offsets[v]]
-    const t=ids[u]&&ids[v]||!Number.isFinite(lo+hi) ? .5 : Math.max(.03,Math.min(.97,(threshold-lo)/(hi-lo)))
-    sx+=(u&1)+(axis===0?t:0)
-    sy+=((u>>1)&1)+(axis===1?t:0)
-    sz+=(u>>2)+(axis===2?t:0)
-    n++
-    if(u!==0)continue
-    const s=stride[(axis+1)%3],t2=stride[(axis+2)%3]
-    const b=mesh.cache[(i-s)%(2*layer)],c=mesh.cache[(i-s-t2)%(2*layer)],e=mesh.cache[(i-t2)%(2*layer)]
-    if(ids[0]===label)mesh.faces.push(vertex,b,c,vertex,c,e)
-    else mesh.faces.push(vertex,e,c,vertex,c,b)
-   }
-   mesh.vertices.push(origin[0]+step*(x+sx/n),origin[1]+step*(y+sy/n),origin[2]+step*(z+sz/n))
-   mesh.seams.push(seam?1:0)
+  const vertex=vertices.length/3
+  if(vertex>=1200000)throw Error('表面过于复杂，请选择快速预览后重新生成')
+  cache[i%(2*layer)]=vertex
+  let sx=0,sy=0,sz=0,n=0
+  for(const [u,v,axis] of edges){
+   if(labels[i+offsets[u]]===labels[i+offsets[v]])continue
+   const lo=values[i+offsets[u]],hi=values[i+offsets[v]]
+   const t=!Number.isFinite(lo+hi)||hi===lo ? .5 : Math.max(.03,Math.min(.97,(threshold-lo)/(hi-lo)))
+   sx+=(u&1)+(axis===0?t:0)
+   sy+=((u>>1)&1)+(axis===1?t:0)
+   sz+=(u>>2)+(axis===2?t:0)
+   n++
+   if(u!==0)continue
+   const s=stride[(axis+1)%3],t2=stride[(axis+2)%3]
+   const b=cache[(i-s)%(2*layer)],c=cache[(i-s-t2)%(2*layer)],e=cache[(i-t2)%(2*layer)]
+   if(base)faces.push(vertex,b,c,vertex,c,e)
+   else faces.push(vertex,e,c,vertex,c,b)
   }
+  vertices.push(origin[0]+step*(x+sx/n),origin[1]+step*(y+sy/n),origin[2]+step*(z+sz/n))
  }
- return meshes.map(m=>{
-  const vertices=new Float32Array(m.vertices),faces=new Uint32Array(m.faces),seams=new Uint8Array(m.seams)
-  smooth(vertices,faces,seams,step)
-  return {vertices,faces,seams}
- })
+ const mesh={vertices:new Float32Array(vertices),faces:new Uint32Array(faces)}
+ smooth(mesh.vertices,mesh.faces,step,skin)
+ return mesh
 }
 
-// Alternate smoothing and expansion to suppress voxel steps while keeping thin
-// bone and the two sides of a cut in registration. Bound the display correction.
-function smooth(vertices,faces,seams,step){
+// Alternate smoothing and expansion to suppress voxel steps while keeping thin bone.
+function smooth(vertices,faces,step,skin){
  const original=vertices.slice()
  const sums=new Float32Array(vertices.length)
- const weights=new Uint16Array(seams.length)
+ const weights=new Uint16Array(vertices.length/3)
  for(let i=0;i<faces.length;i++)weights[faces[i]]++
- for(const factor of [.52,-.54,.48,-.5,.35]){
+ const factors=skin?[.65,.6,.55,.5,.45,.4,.35,.3]:[.52,-.54,.48,-.5,.35]
+ const tolerance=step*(skin?1.15:.55)
+ for(const factor of factors){
   sums.fill(0)
   for(let i=0;i<faces.length;i+=3){
    const a=faces[i]*3,b=faces[i+1]*3,c=faces[i+2]*3
@@ -231,11 +189,11 @@ function smooth(vertices,faces,seams,step){
    }
   }
   for(let i=0;i<weights.length;i++){
-   if(!weights[i]||seams[i])continue
+   if(!weights[i])continue
    const at=3*i
    for(let k=at;k<at+3;k++){
     const delta=(sums[k]/(weights[i]*2)-vertices[k])*factor
-    vertices[k]=Math.min(original[k]+step*.55,Math.max(original[k]-step*.55,vertices[k]+delta))
+    vertices[k]=Math.min(original[k]+tolerance,Math.max(original[k]-tolerance,vertices[k]+delta))
    }
   }
  }
