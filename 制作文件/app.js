@@ -62,7 +62,7 @@ const parts=[], byId={}
 function material(color,roughness=.59){
  return new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide})
 }
-function boneMaterial(color,markSplit=false){
+function boneMaterial(color){
  const mat=material(color,.68)
  mat.onBeforeCompile=shader=>{
  shader.vertexShader='varying vec3 localPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n localPos = position;')
@@ -72,8 +72,7 @@ function boneMaterial(color,markSplit=false){
  float pores=texture(boneMap,localPos*.043).r;
  float fleck=texture(boneMap,localPos*.009).r;
  float tone=(stria-.48)*.26+(pores-.48)*.31+(fleck-.48)*.22;
- diffuseColor.rgb*=vec3(1.+tone,1.+tone*1.1,1.+tone*1.25);
- ${markSplit?splitBand:''}`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+ diffuseColor.rgb*=vec3(1.+tone,1.+tone*1.1,1.+tone*1.25);`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
  vec3 dpdx=dFdx(-vViewPosition),dpdy=dFdy(-vViewPosition);
  vec3 rx=cross(dpdy,normal),ry=cross(normal,dpdx);
  float det=dot(dpdx,rx);
@@ -187,17 +186,6 @@ const profile=createProfile(scene,byId['2810'].geometry)
 const brackets=createBrackets(scene,parts)
 const dentalHighlight=material(0xe24b3c,.48)
 const spaceHighlight=material(0xe25441,.65)
-// Follow the two outer planes of the body/ramus split in prepare.py.
-// Mark the surface facing the viewer, rather than just the buried cut faces.
-const splitBand=`
- float boundary = min(34., 43.72 - .24 * localPos.y);
- float distanceToCut = localPos.z - boundary;
- float band = 1. - smoothstep(4., 4.6, distanceToCut);
- band *= smoothstep(31., 35., abs(localPos.x)) * (1. - smoothstep(51., 54., localPos.y));
- diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .21, .025) * (1. + tone), band);
-`
-const markedBody=boneMaterial(mat.lower.color,true)
-markedBody.customProgramCacheKey=()=> 'mandible-split-band'
 const liftIds=[...upperIds,...cheekIds.slice(0,2)]
 const frontIds=['3269','3375','3289','1252','1253']
 let showProfile=true,showBrackets=true
@@ -396,7 +384,6 @@ function model(){
   if(demo&&step===1&&segment?.role==='gap')surface=spaceHighlight
   if(demo&&proc===7&&step===1&&premolars.has(id))surface=dentalHighlight
   if(demo&&proc===6&&id.startsWith('ramus'))surface=mat.lower
-  if(demo&&proc===6&&step===1&&id==='body')surface=markedBody
   if(demo&&step===2&&segment?.role==='moving'&&key!=='gum')surface=highlight
   if(demo&&proc===6&&step===2&&id==='body')surface=highlight
   if(!surface){p.userData.end=vec();continue}
@@ -444,7 +431,6 @@ function model(){
  }
  setTransparency(cap,'lower',xray)
  setTransparency(highlight,'lower',xray)
- setTransparency(markedBody,'lower',xray)
  setTransparency(graftMaterial,'lower',xray)
  for(const p of plates){
   const {up,cheek,chin,direction,plan}=p.userData
