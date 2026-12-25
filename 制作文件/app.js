@@ -1,4 +1,5 @@
 import {buildPlates} from './fixation.js'
+import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,segmentInfo,createProfile,createBrackets,blendChin} from './orthognathic.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -99,6 +100,7 @@ const skinIds=['2810','2812','2813','2814','1289','1297','1340','1348','1317','1
 const groups={3200:'额骨',3274:'左顶骨',3380:'右顶骨',3309:'枕骨',3281:'左颞骨',3386:'右颞骨',3394:'蝶骨',3199:'筛骨',3265:'左泪骨',3371:'右泪骨',3287:'左颧骨',3392:'右颧骨',3272:'左鼻骨',3378:'右鼻骨',3269:'左上颌骨',3375:'右上颌骨',3273:'左腭骨',3379:'右腭骨',3395:'犁骨',3289:'下颌骨',1252:'上牙龈',1253:'下牙龈'}
 for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(models)){
  const base=id.replace(/^fixed/,'').replace(/[abcd]$/,'')
+ const segment=segmentInfo(id)
  const num=Number(base)
  const key=skinIds.includes(id)?'skin':num<1254?'gum':num<1300?'teeth':upperIds.includes(base)?'upper':id==='3289'||!num?'lower':['3287','3392','3272','3378','3265','3371'].includes(base)?'face':'skull'
  const group=key==='teeth'||key==='gum'?([1252,1261,1262,1263,1264,1265,1266,1267,1275,1276,1277,1278,1279,1280,1281].includes(num)?'up':'down'):key==='upper'?'up':key==='lower'?'down':'base'
@@ -120,7 +122,9 @@ for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(mo
   byId[id]=new T.Mesh(g,mat.lower)
   continue
  }
- const m=add(new T.Mesh(g,mat[key]||mat.gum),key,id,group)
+ const layer=segment?byId[segment.source].userData:{key,group}
+ const m=add(new T.Mesh(g,mat[layer.key]||mat.gum),layer.key,id,layer.group)
+ if(segment)m.userData.segment=segment
  if(caps){
   g.addGroup(0,g.index.count-caps,0)
   g.addGroup(g.index.count-caps,caps,1)
@@ -178,6 +182,13 @@ for(const s of [-1,1]){
  }
 }
 const plates=buildPlates(scene,anchors)
+const profile=createProfile(scene,byId['2810'].geometry)
+const brackets=createBrackets(scene,parts)
+const dentalHighlight=material(0xe24b3c,.48)
+const spaceHighlight=material(0xe25441,.65)
+const liftIds=[...upperIds,...cheekIds.slice(0,2)]
+const frontIds=['3269','3375','3289','1252','1253']
+let showProfile=true,showBrackets=true
 const referenceMaterial=new T.MeshBasicMaterial({
  color:0x64e8d4,wireframe:true,transparent:true,opacity:.28,depthTest:true,depthWrite:false
 })
@@ -196,6 +207,7 @@ const mobile=()=>innerWidth<=960
 const closePanels=()=>all('.panel').forEach(p=>p.classList.remove('open'))
 const activeUpper=()=>proc===1||proc===3
 const activeLower=()=>proc===2||proc===3
+const newPlan=()=>proc===6||proc===7
 let movement=1,cutLevel=6
 const chinMoves={
  forward:['前移',.704,3.2,'骨段沿截骨面滑动，接触区仍有重叠。前缘出现台阶，牙列保持原位。'],
@@ -238,6 +250,11 @@ function orient(view=-1,focus=selected){
   target=proc===0?vec(0,43,25):vec(0,62,31)
   zoom=proc===0?1.67:1.43
   if(view===-1)dir.set(.95,.09,.48).normalize()
+  if(newPlan()){
+   target=vec(0,47,34)
+   zoom=mobile()?1.52:1.58
+   if(view<0)dir.set(-1,.025,step<2?.05:.67).normalize()
+  }
   if(proc===4){
    target=vec(0,105,0);zoom=1.03
    if(view<0)dir.set(.6,.04,1).normalize()
@@ -284,14 +301,16 @@ function updateReference(){
  if(activeLower())ids.push('body')
  if(proc===4)ids.push(...cheekIds.map(id=>id+'d'))
  if(proc===5)ids.push('chinsegment')
+ if(proc===6)ids.push(...liftIds.map(id=>'lift_'+id),'body')
+ if(proc===7)ids.push(...frontIds.slice(0,3).map(id=>'frontMove_'+id))
  for(const id of ids){
   const source=byId[id]
   if(!shown(source.userData.key))continue
-  const original=new T.Mesh(source.geometry,referenceMaterial)
+  const original=new T.Mesh(source.userData.referenceGeometry||source.geometry,referenceMaterial)
   original.renderOrder=8
   references.add(original)
-  if(activeUpper()||activeLower()){
-   if(!referenceEdges.has(id))referenceEdges.set(id,new T.EdgesGeometry(source.geometry,36))
+  if(activeUpper()||activeLower()||newPlan()){
+   if(!referenceEdges.has(id))referenceEdges.set(id,new T.EdgesGeometry(original.geometry,36))
    const lines=new T.LineSegments(referenceEdges.get(id),contourMaterial)
    lines.renderOrder=9
    references.add(lines)
@@ -321,10 +340,13 @@ function followJawNerve(p,shift){
 }
 function model(){
  updateReference()
+ const demo=mode===2&&newPlan()
+ profile(demo&&showProfile&&step!==4&&!xray&&!spread,proc,step>=3?movement:0)
+ brackets(proc,demo&&step===4&&showBrackets&&shown('teeth')&&!spread)
  if(mode===4)return
  const cut=mode&&step>=2
  for(const p of parts){
-  const {id,key,group,kind,separate}=p.userData
+  const {id,key,group,kind,separate,segment}=p.userData
   let show=shown(key)
   const upperCut=!!(cut&&activeUpper()),lowerCut=!!(cut&&activeLower()),angleCut=!!(cut&&proc===0)
   const chinCut=!!(cut&&proc===5)
@@ -344,12 +366,28 @@ function model(){
   if(/[cd]$/.test(id)&&id!=='body')show&&=!!(cut&&proc===4&&(id.endsWith('c')||step!==4))
   if(key==='nerve'&&mode&&step===1)show&&=proc===3||([1,4].includes(proc)?kind==='infra':kind!=='infra')
   if(key==='nerve'&&mode&&proc===5)show&&=kind==='mental'||kind==='nerve'
+  if(segment)show&&=demo&&proc===segment.plan&&step>=1&&(segment.role==='gap'?step===1:segment.role!=='final'||step===4)
+  if(demo&&step>=1){
+   if(proc===6){
+    if(liftIds.includes(id)||id.endsWith('b'))show=false
+    if(id.endsWith('a'))show=shown(key)
+    if(id==='3289')show=false
+    if(id==='body'||id.startsWith('ramus'))show=shown('lower')&&(id!=='body'||step!==4)
+   }else{
+    if(frontIds.includes(id)||premolars.has(id)&&step>1)show=false
+   }
+  }
   p.visible=show
   const cutPiece= id.startsWith('angle')&&id.split('_').length===3||id.startsWith('ramus')||id.endsWith('b')||id.endsWith('d')
   const isSelected=individual===id
-  const surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
+  let surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
+  if(demo&&step===1&&segment?.role==='gap')surface=spaceHighlight
+  if(demo&&proc===7&&step===1&&premolars.has(id))surface=dentalHighlight
+  if(demo&&proc===6&&id.startsWith('ramus'))surface=mat.lower
+  if(demo&&step===2&&segment?.role==='moving'&&key!=='gum')surface=highlight
+  if(demo&&proc===6&&step===2&&id==='body')surface=highlight
   if(!surface){p.userData.end=vec();continue}
-  if(p.geometry.attributes.color&&surface!==highlight){
+  if(p.geometry.attributes.color&&surface===mat[key]){
    if(!p.userData.shaded){
     p.userData.shaded=surface.clone()
     p.userData.shaded.onBeforeCompile=surface.onBeforeCompile
@@ -361,9 +399,14 @@ function model(){
   }else p.material=p.children.length?[surface,cap]:surface
   if(id==='chinstrip')p.material=[cap,cap]
   if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
-  if(p.children.length)p.children[0].visible=step===2
+  if(demo&&step===1&&(segment?.role==='gap'||proc===6&&id==='body'))p.material=[surface,spaceHighlight]
+  if(p.children.length)p.children[0].visible=step===2||demo&&step===1&&(segment?.role==='gap'||proc===6&&id==='body')
   const pos=separate.clone().multiplyScalar(spread)
   if(key==='nerve'&&kind!=='infra')followJawNerve(p,mode&&step===4&&activeLower()&&!back?1.15:0)
+  if(id==='frontMove_3289'){
+   if(!p.userData.referenceGeometry)p.userData.referenceGeometry=p.geometry.clone()
+   blendChin(p,demo&&proc===7&&step>=3?movement:0)
+  }
   if(mode&&step>=3){
    if(id.startsWith('angle')&&id.split('_').length===3)pos.add(vec(id.endsWith('-1')?-19:19,-15,-4).multiplyScalar(movement))
    if(activeUpper()&&group==='up'&&key!=='nerve'&&(key!=='upper'||id.endsWith('b')))pos.z+=2.4*movement
@@ -375,6 +418,11 @@ function model(){
    if(proc===4&&id.endsWith('d'))pos.x-=Math.sign(p.geometry.boundingBox.min.x)*3*movement
    if(proc===5&&(id==='chinsegment'||id==='chinshort'))pos.add(chinOffset())
    if(proc===5&&id==='chinstrip')pos.add(vec(0,-13,9).multiplyScalar(movement))
+   if(demo&&proc===6){
+    if(segment?.role==='moving'||group==='up'&&(key==='teeth'||key==='gum'))pos.addScaledVector(upperLift,movement)
+    if(id==='body'||group==='down'&&(key==='teeth'||key==='gum'))pos.addScaledVector(lowerSetback,movement)
+   }
+   if(demo&&proc===7&&(segment?.role==='moving'||frontTeeth.has(id)))pos.addScaledVector(frontSetback,movement)
   }
   p.userData.end=pos
  }
@@ -385,8 +433,8 @@ function model(){
  setTransparency(highlight,'lower',xray)
  setTransparency(graftMaterial,'lower',xray)
  for(const p of plates){
-  const {up,cheek,chin,direction}=p.userData
-  const active=chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
+  const {up,cheek,chin,direction,plan}=p.userData
+  const active=plan?proc===plan:chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
   p.visible=!!(mode&&step===4&&showHardware&&active&&shown(cheek?'face':up?'upper':'lower')&&(!p.userData.buttress||shown('face')))
  }
  animating=true
@@ -409,6 +457,14 @@ function layerOf(k){
  if(k==='arch')return 'face'
  return ['joint','angle','chin'].includes(k)?'lower':['mental','infra','lingual'].includes(k)?'nerve':k
 }
+function procedureTabs(){
+ if(mode!==2)return ''
+ const tabs=[[1,'上颌'],[2,'下颌'],[3,'双颌'],[7,'根尖下截骨']]
+ const options=[[3,'双颌前移'],[6,'上颌上移＋下颌后移']]
+ const buttons=(items,active)=>items.map(([id,name])=>'<button data-proc="'+id+'" class="'+(id===active?'on':'')+'">'+name+'</button>').join('')
+ const main='<div class="tabs">'+buttons(tabs,proc===6?3:proc)+'</div>'
+ return proc===3||proc===6?main+'<div class="tabs jawOptions">'+buttons(options,proc)+'</div>':main
+}
 function info(){
  if(!mode){
   const [title,en,text,note]=details[selected]
@@ -424,7 +480,12 @@ function info(){
   if(selected==='chin')$('info').insertAdjacentHTML('beforeend','<button class="footbtn" data-mode="5">查看颏成形术 →</button>')
  }else{
   const p=procedures[proc]
-  $('info').innerHTML=(mode===2?'<div class="tabs">'+['上颌','下颌','双颌'].map((t,i)=>'<button data-proc="'+(i+1)+'" class="'+(proc===i+1?'on':'')+'">'+t+'</button>').join('')+'</div>':'')+'<div class="tag">手术演示</div><h1>'+p.title+'</h1><div class="en">'+p.en+'</div><p>'+p.intro+'</p><div class="steps">'+p.steps.map(([title],i)=>'<button data-step="'+i+'" title="'+title+'" class="'+(i<=step?'on':'')+'"></button>').join('')+'</div><div class="stepTitle"><span>0'+(step+1)+' / 05</span><h2>'+p.steps[step][0]+'</h2></div><p>'+p.steps[step][1]+'</p>'+(proc===2&&step>=3?'<div class="row" style="margin-bottom:12px"><button data-back="0" class="'+(!back?'on':'')+'">前移</button><button data-back="1" class="'+(back?'on':'')+'">后移</button></div>':'')+'<div class="row"><button id="prev" '+(step===0?'disabled':'')+'>'+icon('chevron-left')+'上一步</button><button class="primary" id="next">'+(step===4?'重新演示':'下一步')+icon(step===4?'refresh-ccw':'chevron-right')+'</button></div><div class="row" style="margin-top:9px"><button id="play">'+icon(playing?'pause':'play')+(playing?'暂停播放':'自动播放')+'</button><button id="risk">'+icon('triangle-alert')+'风险与恢复</button></div><button class="footbtn" id="compare">'+icon('move-3d')+'查看术前与术后示意</button>'
+  $('info').innerHTML=procedureTabs()+'<div class="tag">手术演示</div><h1>'+p.title+'</h1><div class="en">'+p.en+'</div><p>'+p.intro+'</p><div class="steps">'+p.steps.map(([title],i)=>'<button data-step="'+i+'" title="'+title+'" class="'+(i<=step?'on':'')+'"></button>').join('')+'</div><div class="stepTitle"><span>0'+(step+1)+' / 05</span><h2>'+p.steps[step][0]+'</h2></div><p>'+p.steps[step][1]+'</p>'+(proc===2&&step>=3?'<div class="row" style="margin-bottom:12px"><button data-back="0" class="'+(!back?'on':'')+'">前移</button><button data-back="1" class="'+(back?'on':'')+'">后移</button></div>':'')+'<div class="row"><button id="prev" '+(step===0?'disabled':'')+'>'+icon('chevron-left')+'上一步</button><button class="primary" id="next">'+(step===4?'重新演示':'下一步')+icon(step===4?'refresh-ccw':'chevron-right')+'</button></div><div class="row" style="margin-top:9px"><button id="play">'+icon(playing?'pause':'play')+(playing?'暂停播放':'自动播放')+'</button><button id="risk">'+icon('triangle-alert')+'风险与恢复</button></div><button class="footbtn" id="compare">'+icon('move-3d')+'查看术前与术后示意</button>'
+ }
+ if(mode&&newPlan()){
+  const options=step===4?'<button id="brackets" class="'+(showBrackets?'on':'')+'">正畸托槽</button>':'<button id="profileButton" class="'+(showProfile&&!xray?'on':'')+'">面部轮廓</button>'
+  const controls='<div class="row demoControls">'+options+'<button id="demoNerve" class="'+(xray?'on':'')+'">神经透视</button></div>'
+  $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend',controls)
  }
  if(mode&&proc===5&&step>=2){
   const choices=Object.entries(chinMoves).map(([key,[name]])=>'<button data-chin="'+key+'" class="'+(key===chinMove?'on':'')+'">'+name+'</button>').join('')
@@ -492,20 +553,27 @@ function pick(key,id=''){
  }else if(isolated)orient()
  sync()
 }
-function goStep(index){
+function goStep(index,compare=false){
  step=index
  movement=1
+ if(newPlan()){
+  showProfile=!compare&&(index<2||index===3)
+  if(playing&&index===3)movement=0
+  if(index===4)showBrackets=!playing
+ }
  spread=0
  isolated=''
  visible=new Set(['face','upper','lower','teeth'])
  if(proc===0||proc===5)visible.delete('face')
  if(proc===4)visible.add('skull')
- if(step===1)visible.add('nerve')
- xray=step===1
+ if(newPlan()&&!compare&&(index<2||index===3))visible.add('skull')
+ if(step===1&&!newPlan())visible.add('nerve')
+ xray=step===1&&!newPlan()
  selected=proc===5?'chin':proc===4?'face':proc===1?'upper':'lower'
  playTime=performance.now()
  sync()
- if(index===0||index===1||index===2)orient()
+ if(!compare&&(index===0||index===1||index===2||newPlan()&&index===4))orient()
+ if(newPlan()&&index===3)orient(2)
  if(proc===5&&index===3)orient(['short','long'].includes(chinMove)?0:1)
 }
 function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
@@ -516,6 +584,9 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
  document.body.classList.toggle('chinMode',n===5)
  if(n===5)chinMove='forward'
  showHardware=true
+ showProfile=true
+ showBrackets=true
+ document.body.classList.toggle('jawDemo',n===2&&(procedure===6||procedure===7))
  $('showLayers').lastChild.textContent=n===4?'场景':'分层'
  $('showInfo').lastChild.textContent=n===4?'调整':'讲解'
  $('hint').lastChild.textContent=n===4?'同步旋转 · 滚轮缩放 · 教学形变示意':'拖动旋转 · 滚轮缩放 · 点击查看结构'
@@ -524,6 +595,8 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
  $('compareLabels').hidden=mode!==4
  simulator.root.visible=mode===4
  if(mode===4){
+  profile(false)
+  brackets(0,false)
   parts.forEach(p=>p.visible=false)
   plates.forEach(p=>p.visible=false)
   simulator.show()
@@ -543,14 +616,14 @@ function modal(html){
  $('modal').innerHTML=html
  document.querySelector('dialog').showModal()
 }
-const sources='<h2>模型与医学资料</h2><p>本图谱采用成年男性参考模型，包含独立颅面骨、28 颗恒牙和牙龈。神经、切面、固定件和骨段移动为教学示意。真实方案需结合个体影像、咬合与临床检查。</p><h3>解剖数据</h3><p>BodyParts3D, © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0 International. 采用 OMF Atlas 整理的 BodyParts3D 4.0 高分辨率网格，重新分层、着色并生成模拟截骨面。</p><a href="https://github.com/zuxine/OMFAtlas" target="_blank">OMF Atlas ↗</a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank">BodyParts3D ↗</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0 ↗</a><h3>医学阅读</h3><a href="https://www.baoms.org.uk/patients/procedures/26/maxillary_upper_jaw_osteotomy" target="_blank">英国口腔颌面外科医师协会 · 上颌截骨 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/24/orthognathic_surgery" target="_blank">英国口腔颌面外科医师协会 · 下颌截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/29481477/" target="_blank">下颌角截骨并发症回顾 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/11482616/" target="_blank">下颌角外板去除 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/20737177/" target="_blank">下牙槽神经骨内走行 ↗</a>'
+const sources='<h2>模型与医学资料</h2><p>本图谱采用成年男性参考模型，包含独立颅面骨、28 颗恒牙和牙龈。神经、切面、固定件和骨段移动为教学示意。真实方案需结合个体影像、咬合与临床检查。</p><h3>解剖数据</h3><p>BodyParts3D, © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0 International. 采用 OMF Atlas 整理的 BodyParts3D 4.0 高分辨率网格，重新分层、着色并生成模拟截骨面。</p><a href="https://github.com/zuxine/OMFAtlas" target="_blank">OMF Atlas ↗</a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank">BodyParts3D ↗</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0 ↗</a><h3>医学阅读</h3><a href="https://www.baoms.org.uk/patients/procedures/26/maxillary_upper_jaw_osteotomy" target="_blank">英国口腔颌面外科医师协会 · 上颌截骨 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/24/orthognathic_surgery" target="_blank">英国口腔颌面外科医师协会 · 下颌截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/29481477/" target="_blank">下颌角截骨并发症回顾 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/11482616/" target="_blank">下颌角外板去除 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/20737177/" target="_blank">下牙槽神经骨内走行 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/18083422/" target="_blank">上下颌前牙区截骨与软组织变化 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/23147305/" target="_blank">根尖下截骨与咬合评估 ↗</a>'
 const guide='<h2>使用说明</h2><h3>旋转、放大与平移</h3><p>拖动模型旋转，滚轮或双指捏合缩放。鼠标右键拖动或双指滑动可平移。底部按钮可以切换观察方向、自动旋转或重置视图。</p><h3>分层与拆解</h3><p>点击骨骼、牙齿或标注查看结构说明。点击眼睛图标隐藏或显示对应层。拖动拆解滑块，观察各块骨骼与牙列的相对位置。</p><h3>神经与手术</h3><p>神经透视会同时打开神经层和骨骼透视。黄色线条表示部分感觉神经的示意走行。手术页面可逐步播放，点击进度条跳至对应步骤。橙色表示即将分离的骨段。</p><button class="footbtn" id="sources">模型与医学资料 ↗</button>'
 $('spread').oninput=e=>{
  const before=spread
  spread=+e.target.value/100
  const rebuild=mode||isolated
  isolated=''
- if(mode){mode=0;step=0;playing=false;visible=anatomyLayers();xray=false;document.body.classList.remove('chinMode')}
+ if(mode){mode=0;proc=0;step=0;playing=false;visible=anatomyLayers();xray=false;document.body.classList.remove('chinMode','jawDemo')}
  if(before===0||spread===0||Math.abs(spread-before)>.1)orient(-1,'lower')
  else if(tween)tween.zoom=1/(1+spread*.63)
  else{camera.zoom=1/(1+spread*.63);camera.updateProjectionMatrix()}
@@ -606,10 +679,20 @@ document.addEventListener('click',e=>{
  }else if(d.step!==undefined){playing=false;goStep(+d.step)}
  else if(d.back!==undefined){back=!!+d.back;sync()}
  else if(id==='showAll'){isolated='';visible=new Set(layers.map(l=>l[2]));sync();orient(-1,'lower')}
- else if(id==='xray'||id==='nerve'){
+ else if(id==='profileButton'){
+  showProfile=xray||!showProfile
+  xray=false
+  visible.delete('nerve')
+  sync()
+ }
+ else if(id==='brackets'){
+  showBrackets=!showBrackets
+  sync()
+ }
+ else if(id==='xray'||id==='nerve'||id==='demoNerve'){
   xray=!xray
   if(xray)visible.add('nerve')
-  else if(id==='nerve')visible.delete('nerve')
+  else if(id==='nerve'||id==='demoNerve')visible.delete('nerve')
   sync()
  }else if(id==='labels'){
   labels=!labels
@@ -621,6 +704,12 @@ document.addEventListener('click',e=>{
  else if(id==='detail'){
   const s=camera.position.x>=orbit.target.x?1:-1
   orient(-1)
+  if(newPlan()){
+   tween.target.set(s*17,40,59)
+   tween.b.setFromUnitVectors(vec(0,0,1),vec(s*.75,.02,1).normalize())
+   tween.zoom=mobile()?2.4:2.65
+   return
+  }
   tween.target.set(...(proc===5?[0,7,70]:proc===4?[s*44,75,53]:proc===1?[s*15,72,73]:[s*40,31,30]))
   tween.b.setFromUnitVectors(vec(0,0,1),vec(s*(proc===2||proc===3?1:.55),.05,proc===2||proc===3?.18:1).normalize())
   tween.zoom=proc===5?4.4:proc===1?3.05:3.7
@@ -629,11 +718,17 @@ document.addEventListener('click',e=>{
  else if(id==='rotate'){orbit.autoRotate=!orbit.autoRotate;btn.classList.toggle('on',orbit.autoRotate);dirty=true}
  else if(id==='prev'||id==='next'||id==='compare'){
   playing=false
+  const compare=id==='compare'&&newPlan()
   const prior=id==='compare'&&proc===5?tween:null
-  goStep(id==='prev'?step-1:id==='compare'?(step===4?0:4):(step+1)%5)
+  goStep(id==='prev'?step-1:id==='compare'?(step===4?0:4):(step+1)%5,compare)
   if(id==='compare'&&proc===5)tween=prior
  }
- else if(id==='play'){playing=!playing;if(playing&&step===4)goStep(0);playTime=performance.now();info()}
+ else if(id==='play'){
+  playing=!playing
+  if(playing&&step===4)goStep(0)
+  playTime=performance.now()-(newPlan()&&step===3?movement*2200:0)
+  info()
+ }
  else if(id==='risk')modal('<h2>风险与恢复</h2><p>'+procedures[proc].risk+'</p><h3>术前评估</h3><p>医生会了解病史、用药、口腔健康和手术目标，结合影像评估骨骼与神经关系。正颌治疗通常还需正畸团队共同规划。</p><h3>术后恢复</h3><p>早期可能有肿胀、疼痛和张口受限。口腔清洁、饮食、用药及复诊安排以手术团队指导为准。出现呼吸困难或大量出血时应立即寻求急救。</p><h3>复诊时可询问</h3><p>我的骨骼与神经位置有什么特点？手术会改变哪些功能和外观？有哪些替代方案？感觉恢复和复诊如何安排？</p>')
  else if(id==='help')modal(guide)
  else if(id==='sources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/25/genioplasty_chin_surgery" target="_blank">英国口腔颌面外科医师协会 · 颏成形术 ↗</a><a href="https://my.clevelandclinic.org/health/treatments/24041-sliding-genioplasty" target="_blank">克利夫兰诊所 · 滑动式颏成形术 ↗</a>')
@@ -645,7 +740,7 @@ document.addEventListener('click',e=>{
   const opened=target.classList.contains('open')
   closePanels()
   target.classList.toggle('open',!opened)
-  if(proc===5&&!opened&&target.id==='right')target.scrollTop=0
+  if((proc===5||newPlan())&&!opened&&target.id==='right')target.scrollTop=0
  }
  if(mobile()&&d.pick){closePanels();$('right').classList.add('open')}
 })
@@ -677,6 +772,13 @@ function pins(){
  const origin=canvas.offsetLeft
  const items=mode?proc===0?[['angle','下颌角',[side*40,24,14],-1]]:proc===1?[['upper','上颌骨',[side*24,72,66],1]]:proc===2?[['joint','髁突',[side*49,80,0],-1],['lower','下颌体',[side*22,14,57],1]]:[['upper','上颌骨',[side*24,72,66],1],['lower','下颌体',[side*22,14,57],1]]:[
  ['skull','额骨',[side*28,163,69],-1,'3200'],['face','颧骨',[side*51,94,47],1,side>0?'3287':'3392'],['upper','上颌骨',[side*23,72,66],-1,side>0?'3269':'3375'],['lower','下颌骨',[side*19,13,62],-1,'3289'],['angle','下颌角',[side*40,24,14],1,'3289']]
+ if(mode&&newPlan()){
+  const front=proc===7
+  items.splice(0,items.length,
+   ['upper',front?'上前牙骨段':'上颌骨段',front?[side*13,53,75]:[side*25,57,65],1],
+   ['lower',front?'下前牙骨段':'下颌体',front?[side*10,15,72]:[side*26,15,47],-1])
+  if(front&&step===1)items.push(['teeth','第一前磨牙',[side*23,36,65],1])
+ }
  if(mode&&proc===4)items.splice(0,items.length,['face','颧骨体',[side*51,76,43],-1],['arch','颧弓',[side*61,81,16],1])
  if(mode&&proc===5){
   items.splice(0,items.length,['chin','颏部',[0,3,70],-1],['teeth','下前牙',[side*6,26,76],1])
@@ -686,7 +788,7 @@ function pins(){
   items.splice(0,items.length,[selected,details[selected][0],landmarks[selected],1])
  }else if(shown('nerve')){
   if(!mode||proc!==1&&proc!==4)items.push(['nerve','下牙槽神经',mandibularEntry[side],1])
-  if(!mode||proc===1||proc===3||proc===4)items.push(['infra','眶下神经',infraExit[side],-1])
+  if(!mode||proc===1||proc===3||proc===4||newPlan())items.push(['infra','眶下神经',infraExit[side],-1])
  }
  const placed=[]
  box.innerHTML=''
@@ -695,8 +797,12 @@ function pins(){
   if(mode&&key==='angle'&&step===4)continue
   const world=vec(...position)
   if(id)world.add(byId[id].position)
-  if(mode&&step>=3&&key==='upper')world.z+=2.4*movement
-  if(mode&&step>=3&&key==='lower')world.z+=(back?-2.4:2.4)*movement
+  if(mode&&step>=3&&newPlan()&&(key==='upper'||key==='lower')){
+   world.addScaledVector(proc===7?frontSetback:key==='upper'?upperLift:lowerSetback,movement)
+  }else{
+   if(mode&&step>=3&&key==='upper')world.z+=2.4*movement
+   if(mode&&step>=3&&key==='lower')world.z+=(back?-2.4:2.4)*movement
+  }
   if(mode&&step>=3&&activeLower()&&key==='nerve')world.z+=(back?-2.4:2.4)*movement
   if(mode&&step===4&&activeLower()&&!back&&key==='nerve')world.y-=1.15*(world.z-8)/37
   if(!mode&&layerOf(key)==='nerve')world.add(vec(side*24,key==='infra'?-12:-49,18).multiplyScalar(spread))
@@ -726,7 +832,22 @@ function pins(){
 function render(now){
  requestAnimationFrame(render)
  const dt=Math.min(100,now-previous);previous=now
- if(playing&&now-playTime>7400){
+ if(playing&&newPlan()&&step===3){
+  const percent=Math.min(100,Math.round((now-playTime)/22))
+  if(percent!==Math.round(movement*100)){
+   movement=percent/100
+   $('move').value=percent
+   $('move').style.setProperty('--p',percent+'%')
+   $('movePct').textContent=percent+'%'
+   model()
+  }
+ }
+ if(playing&&newPlan()&&step===4&&now-playTime>1200&&!showBrackets){
+  showBrackets=true
+  $('brackets').classList.add('on')
+  model()
+ }
+ if(playing&&now-playTime>(newPlan()?3200:7400)){
   if(step===4){playing=false;info()}else goStep(step+1)
  }
  if(tween){

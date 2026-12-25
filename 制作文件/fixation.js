@@ -8,11 +8,15 @@ export function buildPlates(scene,anchors){
   const group=new T.Group()
   const chin=name.startsWith('chin_')
   group.userData={up:name.startsWith('upper'),cheek:name.startsWith('cheek'),direction:name.startsWith('lower')?Number(name.split('_')[1]):0}
+  if(name.startsWith('lift')||name.startsWith('front')){
+   group.userData.plan=name.startsWith('lift')?6:7
+   group.userData.up=name.includes('Upper')
+  }
   if(chin)group.userData.chin=name.split('_')[1]
   group.userData.buttress=group.userData.up&&name.endsWith('_30')
   const normal=hits.map(([p,n])=>new T.Vector3(...n).normalize())
   const points=hits.map(([p],i)=>new T.Vector3(...p).addScaledVector(normal[i],.39))
-  const small=chin||name.endsWith('_arch')
+  const small=chin||name.endsWith('_arch')||group.userData.plan===7
   const up=new T.Vector3(0,1,0)
   function cylinder(position,dir,r1,r2,height,material){
    const mesh=new T.Mesh(new T.CylinderGeometry(r1,r2,height,32),material)
