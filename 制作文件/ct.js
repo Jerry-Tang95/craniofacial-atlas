@@ -233,6 +233,7 @@ export function createCT(rendering){
    return
   }
   $('ctAngleGuide').hidden=mode!=='angle'
+  $('ctJawHint').hidden=mode!=='jaw'
   $('ctDirections').innerHTML=mode==='chin'?['前移','后移','缩短','延长'].map((name,i)=>'<button data-ct-direction="'+i+'">'+name+'</button>').join(''):''
   for(const el of $('ctDirections').children)el.onclick=()=>{
    stop()
