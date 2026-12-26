@@ -33,28 +33,35 @@ export function angleProfile(vertices,frame){
  return scores
 }
 
-// Each crossing is shared by its two adjacent triangles. The retained
-// surface and the fragment use exactly the same boundary coordinates.
+// Measure the cut height from the lower edge. The slider changes the
+// selected segment, independently of its translation.
 export function chinProfile(vertices,frame){
- const {chin,z:base,division}=frame
+ const {chin,z:base}=frame
  const scores=new Float32Array(vertices.length/3)
- const height=Math.min(18,(division-base)*.46)
  const radius=Math.max(19,Math.min(28,chin.width*.5))
  for(let i=0;i<vertices.length;i+=3){
   const x=Math.abs(vertices[i]-chin.x),y=vertices[i+1]-chin.front
   const edge=Math.max(0,x-radius*.6)
   const rear=Math.max(0,y-chin.depth*.8)
-  scores[i/3]=vertices[i+2]-base-height+edge*edge*.045+rear*rear*.04
+  scores[i/3]=vertices[i+2]-base+edge*edge*.045+rear*rear*.04
  }
  return scores
 }
 
-export function splitAngle(vertices,faces,scores,depth,mask,chin,shorten=0){
+export function chinAmounts(frame,settings,progress){
+ const height=Math.min(settings.cut*progress,(frame.division-frame.z)*.55)
+ const trim=Math.min(Math.max(0,-settings.length*progress),10,Math.max(0,height-2))
+ return {height,trim}
+}
+
+// Each crossing is shared by its two adjacent triangles. The retained
+// surface and the fragment use exactly the same boundary coordinates.
+export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
  const distance=new Float32Array(scores.length)
  const owners=new Uint8Array(scores.length)
  for(let i=0;i<scores.length;i++){
   const angle=depth?scores[i]-depth*(mask?1-mask[i]:1):40
-  const center=chin?chin[i]+shorten:40
+  const center=chinHeight?chin[i]-chinHeight:40
   distance[i]=Math.min(angle,center)
   owners[i]=center<angle?2:vertices[3*i]>0?1:0
  }
@@ -140,24 +147,25 @@ export function cutDisplay(after,frame,material){
  capMaterial.polygonOffsetUnits=2
  const group=new T.Group()
  after.add(group)
- let shape,depth=0,mask,mesh,blocks,trace,chinMask,hasChin,shorten,lower
+ let shape,depth=0,mask,mesh,blocks,trace,chinMask,chinHeight=0,shorten,lower
  function clear(){
   group.traverse(object=>object.geometry?.dispose())
   group.clear()
   original.setDrawRange(0,Infinity)
   shape=null
+  lower=null
  }
- function build(amount,paint,center,centerMask,trim){
+ function build(amount,paint,height,centerMask,trim){
   clear()
   depth=amount
   mask=paint
-  hasChin=center
+  chinHeight=height
   chinMask=centerMask
   shorten=trim
-  if(!amount&&!center)return
-  shape=splitAngle(base,original.index.array,profile,depth,mask,center?chin:null)
+  if(!amount&&!height)return
+  shape=splitAngle(base,original.index.array,profile,depth,mask,chin,height)
   if(!shape)return
-  lower=trim?splitAngle(base,original.index.array,profile,0,null,chin,trim):null
+  lower=trim?splitAngle(base,original.index.array,profile,0,null,chin,height-trim):null
   const pos=new T.BufferAttribute(shape.positions,3)
   const normal=new T.BufferAttribute(new Float32Array(shape.positions.length),3)
   function add(indices,mat,lines=false,source=pos){
@@ -179,7 +187,7 @@ export function cutDisplay(after,frame,material){
    block.add(lid)
    return block
   })
-  if(center){
+  if(height){
    const moving=lower||shape
    const source=lower||chinMask?new T.BufferAttribute(moving.positions.slice(),3):pos
    const block=add(moving.pieces[2],material,false,source)
@@ -191,10 +199,10 @@ export function cutDisplay(after,frame,material){
   for(const indices of shape.caps)add(indices,capMaterial)
  }
  return {
-  update(amount,paint,stage,active,forward,length,centerMask){
-   const center=!!(forward||length)
-   const trim=Math.min(10,Math.max(0,-length))
-   if(depth!==amount||mask!==paint||center!==hasChin||centerMask!==chinMask||trim!==shorten)build(amount,paint,center,centerMask,trim)
+  update(amount,paint,stage,active,settings,progress,centerMask){
+   const {height,trim}=chinAmounts(frame,settings,progress)
+   const forward=settings.forward*progress,length=settings.length*progress
+   if(depth!==amount||mask!==paint||height!==chinHeight||centerMask!==chinMask||trim!==shorten)build(amount,paint,height,centerMask,trim)
    if(!shape)return
    const {position,normal}=mesh.geometry.attributes
    position.array.set(original.attributes.position.array)
@@ -202,7 +210,7 @@ export function cutDisplay(after,frame,material){
    interpolate(position.array,shape.crossings)
    interpolate(normal.array,shape.crossings)
    position.needsUpdate=normal.needsUpdate=true
-   if(hasChin&&(lower||chinMask)){
+   if(chinHeight&&(lower||chinMask)){
     const moving=lower||shape
     const attr=blocks[2].geometry.attributes.position
     const points=attr.array

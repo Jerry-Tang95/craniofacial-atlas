@@ -48,6 +48,7 @@
 #ctControls p,#ctCases p{margin:12px 0;line-height:1.7}
 #ctControls button.ctPrimary{margin-top:20px}
 .ctSlider{display:grid;grid-template-columns:70px minmax(40px,1fr) 54px;gap:5px;align-items:center;padding:7px 0;font-size:12px}
+.ctSlider[hidden]{display:none}
 #ct input[type=range]{width:100%;margin:0;accent-color:var(--mint);height:26px;cursor:pointer}
 #ct output{color:var(--mint);font-variant-numeric:tabular-nums;text-align:right}
 #ctCases label:not(.ctSlider){display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12px}

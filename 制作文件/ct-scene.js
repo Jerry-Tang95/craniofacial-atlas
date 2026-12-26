@@ -67,7 +67,7 @@ function layer(data,material,cutFrame){
    adjusted.computeBoundingBox()
    adjusted.computeBoundingSphere()
    const movement=active==='chin'?amount:chinScale*fixedScale
-   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage,active,chin.forward*movement,chin.length*movement,edits.get('chin')?.mask)
+   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage,active,chin,movement,edits.get('chin')?.mask)
   },
   animate(amount,stage){
    cut?.animate(stage,active,chin.forward*amount,chin.length*amount)

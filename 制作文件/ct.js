@@ -1,5 +1,6 @@
 
 import {createScene} from './ct-scene.js'
+import {chinAmounts} from './ct-cut.js'
 
 const $=id=>document.getElementById(id)
 const fmt=v=>Number(v.toFixed(2))
@@ -7,7 +8,7 @@ const modes={
  cheek:{title:'颧骨颧弓',controls:[['lateral','颧部宽度',-4]]},
  angle:{title:'下颌角',controls:[['arc','弧形修整',8,0],['lateral','下颌宽度',-5]]},
  jaw:{title:'正颌',controls:[['upper','上颌前后',3],['lower','下颌前后',-3]]},
- chin:{title:'颏成形',controls:[['forward','下巴前后',4],['length','下巴长度',0]]}
+ chin:{title:'颏成形',controls:[['cut','截骨量',8,0],['forward','下巴前后',4],['length','下巴长度',0]]}
 }
 function newPlan(mode){
  const settings={mode}
@@ -29,7 +30,7 @@ export function createCT(rendering){
  }
 
  const cutting=()=>$('ctBone').getAttribute('aria-pressed')==='true'&&
-  (mode==='angle'&&settings?.arc>0||mode==='chin'&&!!(settings?.forward||settings?.length))
+  (mode==='angle'&&settings?.arc>0||mode==='chin'&&settings?.cut>0)
  function stop(){
   cancelAnimationFrame(playing)
   playing=null
@@ -333,11 +334,22 @@ export function createCT(rendering){
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
   if(mode==='chin'){
-   $('ctChinGuide').textContent=$('ctBone').getAttribute('aria-pressed')==='true'?'青线标出示意切缘。播放可观察颏部骨段移动。':'外观层显示连续轮廓。切换到骨骼层观察骨段。'
+   const bone=$('ctBone').getAttribute('aria-pressed')==='true'
+   $('ct-cut').parentElement.hidden=!bone
+   const {height,trim}=chinAmounts(frame,settings,value/100)
+   const limited=height<settings.cut*value/100||trim< -settings.length*value/100
+   if(bone){
+    $('ct-cut').nextElementSibling.textContent=fmt(height)+' mm'
+    if(settings.length<0)$('ct-length').nextElementSibling.textContent=fmt(-trim)+' mm'
+   }
+   $('ctChinGuide').textContent=!bone?'外观层显示连续轮廓。切换到骨骼层调整截骨量。':
+    !height?'截骨量为零时不分离骨段。':limited?'已按当前骨段范围限制截骨量或缩短幅度。':
+    '截骨量控制颏部骨段高度。青线标出示意切缘。'
+   $('ctPlay').disabled=!included||bone&&!height
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
   scene.update(included?value:0)
-  $('ctBrush').disabled=!included||!value
+  $('ctBrush').disabled=!included||!value||mode==='chin'&&$('ctBone').getAttribute('aria-pressed')==='true'&&!settings.cut
   if($('ctBrush').disabled&&brush)setBrush(false)
  }
  $('ctAmount').oninput=()=>{
