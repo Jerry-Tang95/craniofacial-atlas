@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id)
 const fmt=v=>Number(v.toFixed(2))
 const modes={
  cheek:{title:'颧骨颧弓',controls:[['lateral','颧部宽度',-4]]},
- angle:{title:'下颌角',controls:[['arc','弧形修整',8,0],['lateral','下颌宽度',-5]]},
+ angle:{title:'下颌角',controls:[['arc','截骨量',8,0],['lateral','下颌宽度',-5]]},
  jaw:{title:'正颌',controls:[['upper','上颌前后',3],['lower','下颌前后',-3]]},
  chin:{title:'颏成形',controls:[['cut','截骨量',8,0],['forward','下巴前后',4],['length','下巴长度',0]]}
 }
@@ -131,6 +131,7 @@ export function createCT(rendering){
  function index(event){
   const files=Array.from(event.target.files)
   if(!files.length)return
+  const selectedMode=mode
   reset()
   const url=URL.createObjectURL(new Blob([CT_WORKER],{type:'text/javascript'}))
   worker=new Worker(url)
@@ -149,7 +150,7 @@ export function createCT(rendering){
      row.className='ctError'
     }else{
      row.textContent=[title,info.size.join(' × '),fmt(info.spacing[2])+' mm',kernel,info.loss?'有损编码':''].filter(Boolean).join(' · ')
-     row.onclick=()=>send('decode',{index},open)
+     row.onclick=()=>send('decode',{index},result=>open(result,selectedMode))
     }
     $('ctOptions').append(row)
    }
@@ -159,7 +160,7 @@ export function createCT(rendering){
  }
  $('ctDir').onchange=$('ctInput').onchange=index
 
- function open(result){
+ function open(result,selectedMode){
   volume=result.volume
   quality=null
   $('ctImport').hidden=true
@@ -173,14 +174,14 @@ export function createCT(rendering){
   $('ctThreshold').innerHTML=slider('ctLevel',volume.hu?'骨阈值':'灰度阈值',volume.hu?Math.max(min,-500):min,volume.hu?Math.min(max,2000):max,threshold,1,unit)
   plans=Object.fromEntries(Object.keys(modes).map(key=>[key,newPlan(key)]))
   scene=createScene(rendering,brushButtons)
-  rebuild()
+  rebuild(selectedMode)
  }
  function describe(){
   const text=!frame?'未识别到完整颌面范围，仅显示原始骨骼。':!skin?'缺少可用的面部软组织轮廓，已切换为骨骼模拟。':'拖动可同步旋转，点击外观可查看当前 CT 的面部表面。'
   $('ctAvailability').textContent=text
   status(!frame?text:'本机重建 · 网格 '+qualityStep+' mm · '+(skin?'外观与骨骼可切换':'仅骨骼模拟'),!frame)
  }
- function rebuild(){
+ function rebuild(selectedMode=mode){
   stop()
   const target=+$('ctQuality').value
   const refresh=quality!==target
@@ -203,11 +204,11 @@ export function createCT(rendering){
    $('ctTitle').textContent=frame?'':'原始骨骼'
    $('ctCompare').lastElementChild.textContent=frame?'术后 · 模拟示意':'原始骨骼 · 同步视图'
    selectLayer('bone')
-   if(frame)selectMode(mode||'chin')
+   if(frame)selectMode(selectedMode||'chin')
    describe()
   })
  }
- $('ctRebuild').onclick=rebuild
+ $('ctRebuild').onclick=()=>rebuild()
  function selectLayer(key){
   stop()
   setBrush(false)
@@ -329,8 +330,9 @@ export function createCT(rendering){
   if(mode==='angle'){
    const bone=$('ctBone').getAttribute('aria-pressed')==='true'
    $('ctCutTools').hidden=!bone
-   $('ctCutPreview').disabled=!included||!cutting()
-   $('ctAngleText').textContent=bone?'青线为示意切缘。弧形修整分离骨块，宽度可独立调整。':'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
+   $('ctCutPreview').disabled=!value||!cutting()
+   $('ctAngleText').textContent=bone?'截骨量控制后下缘的弧形修整，宽度可独立调整。青线标出示意切缘。':'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
+   $('ct-arc').parentElement.firstChild.textContent=bone?'截骨量':'弧形修整'
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
   if(mode==='chin'){
@@ -348,6 +350,10 @@ export function createCT(rendering){
    $('ctPlay').disabled=!included||bone&&!height
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
+  if(cutting()&&value>0){
+   $('ctPlay').disabled=false
+   if(!included)$(mode==='angle'?'ctAngleText':'ctChinGuide').textContent='当前为参考值。拖动截骨量或播放演示即可加入当前场景。'
+  }
   scene.update(included?value:0)
   $('ctBrush').disabled=!included||!value||mode==='chin'&&$('ctBone').getAttribute('aria-pressed')==='true'&&!settings.cut
   if($('ctBrush').disabled&&brush)setBrush(false)
@@ -361,6 +367,7 @@ export function createCT(rendering){
   const show=$('ctCutPreview').getAttribute('aria-pressed')!=='true'
   stop()
   if(!show)return
+  if(!plans.angle.included)change(plans.angle.progress)
   setBrush(false)
   $('ctCutPreview').setAttribute('aria-pressed','true')
   $('ctCutPreview').textContent='隐藏分离骨块'
@@ -379,6 +386,7 @@ export function createCT(rendering){
   const end=settings?plans[mode].progress:100
   const demo=cutting()
   if(demo){
+   if(!plans[mode].included)change(end)
    scene.view(mode==='chin'?'oblique':'left',true)
    if(innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
   }
