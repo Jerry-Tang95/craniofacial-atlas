@@ -44,7 +44,7 @@ export function addDisplacement(result,vertices,frame,settings,skin,amount,mask)
    const along=smooth(1-rear/(.74*spread))
    const rim=1-smooth((z-frame.cornerHeight)/(rimWidth*spread))
    const below=smooth((z+width*.18)/(width*.25))
-   const corner=side*along*rim*below*scale
+   const corner=skin?side*along*rim*below*scale:0
    result[i+2]+=factor*arc*corner
    result[i+1]-=factor*arc*.72*corner*smooth(1-rear/(.58*spread))
    const vertical=bell((z-frame.cornerHeight)/(width*.29*spread))

@@ -2,6 +2,7 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {addDisplacement} from './ct-morph.js'
+import {angleDisplay} from './ct-cut.js'
 
 function geometry(data){
  const geo=new T.BufferGeometry()
@@ -12,11 +13,13 @@ function geometry(data){
  geo.computeBoundingSphere()
  return geo
 }
-function layer(data,material){
+function layer(data,material,cutFrame){
  const original=geometry(data)
  const adjusted=original.clone()
  const before=new T.Mesh(original,material)
  const after=new T.Mesh(adjusted,material)
+ const cut=cutFrame?angleDisplay(after,cutFrame,material):null
+ let arc=0,fixedArc=0
  const base=original.attributes.position.array
  const position=adjusted.attributes.position
  const edits=new Map()
@@ -26,6 +29,9 @@ function layer(data,material){
  return {before,after,
   prepare(frame,plans,skin,mode){
    active=mode
+   const angle=plans.angle
+   arc=mode==='angle'?angle.settings.arc:0
+   fixedArc=mode!=='angle'&&angle.included?angle.settings.arc*angle.progress/100:0
    fixed.fill(0)
    // Keep all other edits fixed while the current slider, brush or playback runs.
    for(const plan of Object.values(plans)){
@@ -37,10 +43,11 @@ function layer(data,material){
    if(mode)addDisplacement(field,base,frame,plans[mode].settings,skin,1)
   },
   refresh(frame,settings,skin){
+   if(settings.mode==='angle')arc=settings.arc
    field.fill(0)
    addDisplacement(field,base,frame,settings,skin,1)
   },
-  update(amount){
+  update(amount,stage){
    const mask=edits.get(active)?.mask
    const dest=position.array
    // In the overview the playback fraction scales the entire accumulated result.
@@ -56,6 +63,7 @@ function layer(data,material){
    adjusted.computeVertexNormals()
    adjusted.computeBoundingBox()
    adjusted.computeBoundingSphere()
+   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage)
   },
   begin(){stroke=null},
   paint(point,radius){
@@ -78,6 +86,7 @@ function layer(data,material){
      if(history.length>12)history.shift()
     }
     mask[i]=value
+    if(active==='angle')cut?.invalidate()
     changed=true
    }
    return changed
@@ -86,9 +95,11 @@ function layer(data,material){
   undo(){
    const edit=edits.get(active)
    if(edit?.history.length)edit.mask.set(edit.history.pop())
+   if(active==='angle')cut?.invalidate()
   },
   clearBrush(key){edits.delete(key)},
   dispose(){
+   cut?.dispose()
    original.dispose()
    adjusted.dispose()
    material.dispose()
@@ -172,7 +183,7 @@ export function createScene({boneMaterial},onEdit){
  function load(data){
   clear()
   frame=data.frame
-  layers.bone=layer(data.bone,boneMaterial(0xe3cfb6))
+  layers.bone=layer(data.bone,boneMaterial(0xe3cfb6),frame)
   if(data.skin)layers.skin=layer(data.skin,new T.MeshStandardMaterial({color:0xefb79a,roughness:.75,side:T.DoubleSide}))
   const bounds=layers.bone.before.geometry.boundingBox.clone()
   if(layers.skin)bounds.union(layers.skin.before.geometry.boundingBox)
@@ -201,9 +212,9 @@ export function createScene({boneMaterial},onEdit){
  function refresh(settings){
   current.refresh(frame,settings,current===layers.skin)
  }
- function update(progress){
+ function update(progress,stage=-1){
   amount=progress/100
-  current.update(amount)
+  current.update(amount,stage)
   draw()
  }
  function paint(event){
@@ -213,7 +224,7 @@ export function createScene({boneMaterial},onEdit){
   if(x<0||x>1||y<0||y>1||(!vertical&&x<.5)||(vertical&&y<.5))return
   const point=new T.Vector2(vertical?x*2-1:x*4-3,vertical?3-y*4:1-y*2)
   ray.setFromCamera(point,camera)
-  const hit=ray.intersectObject(current.after,false)[0]
+  const hit=ray.intersectObject(current.after,true).find(item=>item.object.isMesh&&item.object.visible)
   if(!hit)return
   if(current.paint(root.worldToLocal(hit.point),radius)){
    update(amount*100)

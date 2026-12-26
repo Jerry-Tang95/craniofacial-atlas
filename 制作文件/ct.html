@@ -62,7 +62,8 @@
     </label>
     <div class="ctEnds"><span>0% 关闭</span><button id="ctReference">50% 参考</button><span>200% 上限</span></div>
     <div id="ctAngleGuide" hidden>
-     <p>弧形修整改变下颌后下缘的转角，宽度单独控制左右收放。</p>
+     <p id="ctAngleText"></p>
+     <div class="ctRow" id="ctCutTools"><button id="ctCutPreview" aria-pressed="false">显示分离骨块</button></div>
      <div class="ctRow"><button data-ct-view="left">侧面看弧度</button><button data-ct-view="front">正面看宽度</button></div>
     </div>
     <div id="ctMotion"></div>
@@ -80,5 +81,5 @@
   </section>
  </div>
  <div id="ctStatus" role="status"></div>
- <footer>教学与沟通示意 · 轮廓变化由几何形变生成，不能预测真实术后效果。</footer>
+ <footer>教学示意 · 切线和轮廓仅用于演示，不能确定个人截骨位置或预测真实术后效果。</footer>
 </dialog>
