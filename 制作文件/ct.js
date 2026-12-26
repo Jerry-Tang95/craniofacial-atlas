@@ -28,15 +28,17 @@ export function createCT(rendering){
   for(const id of ['ctImport','ctWork'])$(id).inert=on
  }
 
- const cutting=()=>mode==='angle'&&$('ctBone').getAttribute('aria-pressed')==='true'&&settings?.arc>0
+ const cutting=()=>$('ctBone').getAttribute('aria-pressed')==='true'&&
+  (mode==='angle'&&settings?.arc>0||mode==='chin'&&!!(settings?.forward||settings?.length))
  function stop(){
   cancelAnimationFrame(playing)
   playing=null
   if($('ctCutPreview').getAttribute('aria-pressed')==='true'){
    $('ctCutPreview').setAttribute('aria-pressed','false')
    $('ctCutPreview').textContent='显示分离骨块'
-   if(scene&&mode==='angle')scene.update(plans.angle.progress)
+   scene.update(plans.angle.progress)
   }
+  if(playing&&cutting())scene.update(plans[mode].progress)
   $('ctPlay').textContent=mode==='summary'?'播放综合变化':cutting()?'播放截骨演示':'播放当前场景变化'
  }
  function reset(){
@@ -239,6 +241,7 @@ export function createCT(rendering){
    return
   }
   $('ctAngleGuide').hidden=mode!=='angle'
+  $('ctChinGuide').hidden=mode!=='chin'
   $('ctJawHint').hidden=mode!=='jaw'
   $('ctDirections').innerHTML=mode==='chin'?['前移','后移','缩短','延长'].map((name,i)=>'<button data-ct-direction="'+i+'">'+name+'</button>').join(''):''
   for(const el of $('ctDirections').children)el.onclick=()=>{
@@ -329,6 +332,10 @@ export function createCT(rendering){
    $('ctAngleText').textContent=bone?'青线为示意切缘。弧形修整分离骨块，宽度可独立调整。':'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
+  if(mode==='chin'){
+   $('ctChinGuide').textContent=$('ctBone').getAttribute('aria-pressed')==='true'?'青线标出示意切缘。播放可观察颏部骨段移动。':'外观层显示连续轮廓。切换到骨骼层观察骨段。'
+   $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
+  }
   scene.update(included?value:0)
   $('ctBrush').disabled=!included||!value
   if($('ctBrush').disabled&&brush)setBrush(false)
@@ -360,14 +367,14 @@ export function createCT(rendering){
   const end=settings?plans[mode].progress:100
   const demo=cutting()
   if(demo){
-   scene.view('left',true)
+   scene.view(mode==='chin'?'oblique':'left',true)
    if(innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
   }
   const start=performance.now()
   $('ctPlay').textContent='暂停播放'
   function tick(now){
    const t=Math.min(1,(now-start)/3000)
-   if(demo)scene.update(end,t)
+   if(demo)scene.animate(t)
    else if(settings)adjust(Math.round(t*end))
    else scene.update(100*t)
    if(t===1)stop()

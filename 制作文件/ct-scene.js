@@ -2,7 +2,7 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {addDisplacement} from './ct-morph.js'
-import {angleDisplay} from './ct-cut.js'
+import {cutDisplay} from './ct-cut.js'
 
 function geometry(data){
  const geo=new T.BufferGeometry()
@@ -18,7 +18,8 @@ function layer(data,material,cutFrame){
  const adjusted=original.clone()
  const before=new T.Mesh(original,material)
  const after=new T.Mesh(adjusted,material)
- const cut=cutFrame?angleDisplay(after,cutFrame,material):null
+ const cut=cutFrame?cutDisplay(after,cutFrame,material):null
+ let chin,chinScale=0
  let arc=0,fixedArc=0
  const base=original.attributes.position.array
  const position=adjusted.attributes.position
@@ -29,6 +30,8 @@ function layer(data,material,cutFrame){
  return {before,after,
   prepare(frame,plans,skin,mode){
    active=mode
+   chin=plans.chin.settings
+   chinScale=mode!=='chin'&&plans.chin.included?plans.chin.progress/100:0
    const angle=plans.angle
    arc=mode==='angle'?angle.settings.arc:0
    fixedArc=mode!=='angle'&&angle.included?angle.settings.arc*angle.progress/100:0
@@ -63,7 +66,11 @@ function layer(data,material,cutFrame){
    adjusted.computeVertexNormals()
    adjusted.computeBoundingBox()
    adjusted.computeBoundingSphere()
-   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage)
+   const movement=active==='chin'?amount:chinScale*fixedScale
+   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage,active,chin.forward*movement,chin.length*movement,edits.get('chin')?.mask)
+  },
+  animate(amount,stage){
+   cut?.animate(stage,active,chin.forward*amount,chin.length*amount)
   },
   begin(){stroke=null},
   paint(point,radius){
@@ -86,7 +93,7 @@ function layer(data,material,cutFrame){
      if(history.length>12)history.shift()
     }
     mask[i]=value
-    if(active==='angle')cut?.invalidate()
+    if(active==='angle'||active==='chin')cut?.invalidate()
     changed=true
    }
    return changed
@@ -95,9 +102,9 @@ function layer(data,material,cutFrame){
   undo(){
    const edit=edits.get(active)
    if(edit?.history.length)edit.mask.set(edit.history.pop())
-   if(active==='angle')cut?.invalidate()
+   if(active==='angle'||active==='chin')cut?.invalidate()
   },
-  clearBrush(key){edits.delete(key)},
+  clearBrush(key){edits.delete(key);cut?.invalidate()},
   dispose(){
    cut?.dispose()
    original.dispose()
@@ -164,7 +171,8 @@ export function createScene({boneMaterial},onEdit){
   const dir={front:[0,.01,1],left:[1,.01,0],right:[-1,.01,0],oblique:[.58,.02,1]}[name]
   orbit.target.copy(center)
   if(focus){
-   orbit.target.set(frame.x,frame.z+frame.width*.29,-(frame.front+frame.depth*.54))
+   const chin=name==='oblique'
+   orbit.target.set(frame.x,frame.z+frame.width*(chin?.16:.29),-(frame.front+frame.depth*(chin?.22:.54)))
   }
   camera.position.copy(orbit.target).addScaledVector(new T.Vector3(...dir).normalize(),800)
   camera.zoom=focus?span/(frame.width*1.25):1
@@ -217,6 +225,10 @@ export function createScene({boneMaterial},onEdit){
   current.update(amount,stage)
   draw()
  }
+ function animate(stage){
+  current.animate(amount,stage)
+  draw()
+ }
  function paint(event){
   if(!brush||!down||!current||amount===0)return
   const rect=canvas.getBoundingClientRect()
@@ -224,7 +236,7 @@ export function createScene({boneMaterial},onEdit){
   if(x<0||x>1||y<0||y>1||(!vertical&&x<.5)||(vertical&&y<.5))return
   const point=new T.Vector2(vertical?x*2-1:x*4-3,vertical?3-y*4:1-y*2)
   ray.setFromCamera(point,camera)
-  const hit=ray.intersectObject(current.after,true).find(item=>item.object.isMesh&&item.object.visible)
+  const hit=ray.intersectObject(current.after,true).find(item=>item.object.isMesh&&item.object.visible&&item.object.parent.visible)
   if(!hit)return
   if(current.paint(root.worldToLocal(hit.point),radius)){
    update(amount*100)
@@ -240,7 +252,7 @@ export function createScene({boneMaterial},onEdit){
  }
  canvas.onpointermove=paint
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{down=false}
- return {load,select,prepare,refresh,update,view,
+ return {load,select,prepare,refresh,update,animate,view,
   setBrush(on,size){brush=on;radius=size;down=false;orbit.enabled=!on;canvas.classList.toggle('painting',on)},
   undo(){current.undo();update(amount*100)},
   history(){return current?.history()||0},

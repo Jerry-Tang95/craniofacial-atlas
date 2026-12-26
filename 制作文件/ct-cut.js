@@ -35,17 +35,37 @@ export function angleProfile(vertices,frame){
 
 // Each crossing is shared by its two adjacent triangles. The retained
 // surface and the fragment use exactly the same boundary coordinates.
-export function splitAngle(vertices,faces,scores,depth,mask){
+export function chinProfile(vertices,frame){
+ const {chin,z:base,division}=frame
+ const scores=new Float32Array(vertices.length/3)
+ const height=Math.min(18,(division-base)*.46)
+ const radius=Math.max(19,Math.min(28,chin.width*.5))
+ for(let i=0;i<vertices.length;i+=3){
+  const x=Math.abs(vertices[i]-chin.x),y=vertices[i+1]-chin.front
+  const edge=Math.max(0,x-radius*.6)
+  const rear=Math.max(0,y-chin.depth*.8)
+  scores[i/3]=vertices[i+2]-base-height+edge*edge*.045+rear*rear*.04
+ }
+ return scores
+}
+
+export function splitAngle(vertices,faces,scores,depth,mask,chin,shorten=0){
  const distance=new Float32Array(scores.length)
- for(let i=0;i<scores.length;i++)distance[i]=scores[i]-depth*(mask?1-mask[i]:1)
- const edges=new Map(),crossings=[],kept=[],pieces=[[],[]],links=new Map()
+ const owners=new Uint8Array(scores.length)
+ for(let i=0;i<scores.length;i++){
+  const angle=depth?scores[i]-depth*(mask?1-mask[i]:1):40
+  const center=chin?chin[i]+shorten:40
+  distance[i]=Math.min(angle,center)
+  owners[i]=center<angle?2:vertices[3*i]>0?1:0
+ }
+ const edges=new Map(),crossings=[],kept=[],pieces=[[],[],[]],links=new Map()
  function crossing(a,b){
   const key=Math.min(a,b)*scores.length+Math.max(a,b)
   let id=edges.get(key)
   if(id===undefined){
    id=scores.length+crossings.length
    const t=distance[a]/(distance[a]-distance[b])
-   crossings.push([a,b,Math.max(.00001,Math.min(.99999,t))])
+   crossings.push([a,b,Math.max(.00001,Math.min(.99999,t)),owners[distance[a]<0?a:b]])
    edges.set(key,id)
   }
   return id
@@ -54,7 +74,7 @@ export function splitAngle(vertices,faces,scores,depth,mask){
   const a=faces[i],b=faces[i+1],c=faces[i+2]
   const count=(distance[a]<0)+(distance[b]<0)+(distance[c]<0)
   if(!count){kept.push(a,b,c);continue}
-  const piece=pieces[vertices[3*(distance[a]<0?a:distance[b]<0?b:c)]>0?1:0]
+  const piece=pieces[owners[distance[a]<0?a:distance[b]<0?b:c]]
   if(count===3){piece.push(a,b,c);continue}
   const outside=[],inside=[],border=[]
   let prev=c
@@ -77,7 +97,7 @@ export function splitAngle(vertices,faces,scores,depth,mask){
  const positions=new Float32Array(vertices.length+crossings.length*3)
  positions.set(vertices)
  interpolate(positions,crossings)
- const caps=[[],[]],rim=[]
+ const caps=[[],[],[]],rim=[]
  while(links.size){
   const first=links.keys().next().value
   const loop=[]
@@ -92,7 +112,7 @@ export function splitAngle(vertices,faces,scores,depth,mask){
    id=next
   }while(id!==first)
   const points=loop.map(i=>new T.Vector2(positions[3*i],positions[3*i+1]))
-  const cap=caps[positions[3*first]>0?1:0]
+  const cap=caps[crossings[first-scores.length][3]]
   for(const tri of T.ShapeUtils.triangulateShape(points,[]))cap.push(...tri.map(i=>loop[i]))
  }
  return {positions,crossings,kept,pieces,caps,rim}
@@ -105,34 +125,45 @@ function interpolate(array,crossings){
  }
 }
 
-export function angleDisplay(after,frame,material){
+export function cutDisplay(after,frame,material){
  const original=after.geometry
  const base=original.attributes.position.array.slice()
  const profile=angleProfile(base,frame)
+ const chin=chinProfile(base,frame)
  const capMaterial=new T.MeshStandardMaterial({color:0xc78358,side:T.DoubleSide,roughness:.85})
  const traceMaterial=new T.LineBasicMaterial({color:0x52ffdf,depthTest:true})
+ material.polygonOffset=true
+ material.polygonOffsetFactor=1
+ material.polygonOffsetUnits=2
+ capMaterial.polygonOffset=true
+ capMaterial.polygonOffsetFactor=1
+ capMaterial.polygonOffsetUnits=2
  const group=new T.Group()
  after.add(group)
- let shape,depth=0,mask,mesh,blocks,trace
+ let shape,depth=0,mask,mesh,blocks,trace,chinMask,hasChin,shorten,lower
  function clear(){
-  for(const object of group.children)object.geometry.dispose()
+  group.traverse(object=>object.geometry?.dispose())
   group.clear()
   original.setDrawRange(0,Infinity)
   shape=null
  }
- function build(amount,paint){
+ function build(amount,paint,center,centerMask,trim){
   clear()
   depth=amount
   mask=paint
-  if(!amount)return
-  shape=splitAngle(base,original.index.array,profile,depth,mask)
+  hasChin=center
+  chinMask=centerMask
+  shorten=trim
+  if(!amount&&!center)return
+  shape=splitAngle(base,original.index.array,profile,depth,mask,center?chin:null)
   if(!shape)return
+  lower=trim?splitAngle(base,original.index.array,profile,0,null,chin,trim):null
   const pos=new T.BufferAttribute(shape.positions,3)
   const normal=new T.BufferAttribute(new Float32Array(shape.positions.length),3)
-  function add(indices,mat,lines=false){
+  function add(indices,mat,lines=false,source=pos){
    const geometry=new T.BufferGeometry()
-   geometry.setAttribute('position',pos)
-   if(mat===material)geometry.setAttribute('normal',normal)
+   geometry.setAttribute('position',source)
+   if(mat===material&&source===pos)geometry.setAttribute('normal',normal)
    geometry.setIndex(indices)
    const object=lines?new T.LineSegments(geometry,mat):new T.Mesh(geometry,mat)
    object.frustumCulled=false
@@ -141,14 +172,29 @@ export function angleDisplay(after,frame,material){
   }
   original.setDrawRange(0,0)
   mesh=add(shape.kept,material)
-  blocks=shape.pieces.map((indices,i)=>add(indices,material))
+  blocks=shape.pieces.slice(0,2).map((indices,i)=>{
+   const block=add(indices,material)
+   const lid=add(shape.caps[i],capMaterial)
+   group.remove(lid)
+   block.add(lid)
+   return block
+  })
+  if(center){
+   const moving=lower||shape
+   const source=lower||chinMask?new T.BufferAttribute(moving.positions.slice(),3):pos
+   const block=add(moving.pieces[2],material,false,source)
+   const lid=add(moving.caps[2],capMaterial,false,source)
+   blocks.push(block,lid)
+  }
   trace=add(shape.rim,traceMaterial,true)
   trace.renderOrder=1
   for(const indices of shape.caps)add(indices,capMaterial)
  }
  return {
-  update(amount,paint,stage){
-   if(depth!==amount||mask!==paint)build(amount,paint)
+  update(amount,paint,stage,active,forward,length,centerMask){
+   const center=!!(forward||length)
+   const trim=Math.min(10,Math.max(0,-length))
+   if(depth!==amount||mask!==paint||center!==hasChin||centerMask!==chinMask||trim!==shorten)build(amount,paint,center,centerMask,trim)
    if(!shape)return
    const {position,normal}=mesh.geometry.attributes
    position.array.set(original.attributes.position.array)
@@ -156,11 +202,37 @@ export function angleDisplay(after,frame,material){
    interpolate(position.array,shape.crossings)
    interpolate(normal.array,shape.crossings)
    position.needsUpdate=normal.needsUpdate=true
+   if(hasChin&&(lower||chinMask)){
+    const moving=lower||shape
+    const attr=blocks[2].geometry.attributes.position
+    const points=attr.array
+    points.set(original.attributes.position.array)
+    interpolate(points,moving.crossings)
+    if(chinMask){
+     for(let i=0;i<chinMask.length;i++){
+      points[3*i+1]+=chinMask[i]*forward
+      points[3*i+2]+=chinMask[i]*(Math.max(0,length)-shorten)
+     }
+     interpolate(points,moving.crossings)
+    }
+    attr.needsUpdate=true
+    blocks[2].geometry.computeVertexNormals()
+   }
    for(const item of group.children)if(item.material===capMaterial)item.geometry.computeVertexNormals()
+   for(const block of blocks.slice(0,2))block.children[0].geometry.computeVertexNormals()
+   this.animate(stage,active,forward,length)
+  },
+  animate(stage,active,forward,length){
+   if(!shape)return
    const separation=Math.max(0,Math.min(1,(stage-.22)/.45))
    for(const [i,block] of blocks.entries()){
-    block.visible=stage>=0&&stage<.86
-    block.position.set((i?1:-1)*separation*7,separation*7,-separation*15)
+    if(i<2){
+     block.visible=active==='angle'&&stage>=0&&stage<.86
+     block.position.set((i?1:-1)*separation*7,separation*7,-separation*15)
+    }else{
+     const progress=active==='chin'&&stage>=0?separation:1
+     block.position.set(0,-forward*progress,shorten-Math.max(0,length)*progress)
+    }
    }
    trace.visible=true
   },

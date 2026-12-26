@@ -50,7 +50,7 @@ export function addDisplacement(result,vertices,frame,settings,skin,amount,mask)
    const vertical=bell((z-frame.cornerHeight)/(width*.29*spread))
    const depthWeight=bell((y-angleBack+angleDepth*.17)/(angleDepth*.58*spread))
    result[i]+=factor*sign*lateral*side*vertical*depthWeight*below*scale
-  }else if(mode==='chin'){
+  }else if(mode==='chin'&&skin){
    const center=bell((vertices[i]-chin.x)/(width*.33*spread))
    const vertical=bell((z-width*.11)/(chinHeight*spread))
    const depthWeight=bell((y-chin.front)/(chinDepth*spread))
