@@ -48,7 +48,8 @@
   </section>
   <section id="ctControls">
    <h2 id="ctTitle"></h2>
-   <div id="ctPlan" hidden>
+   <p id="ctUnavailable" hidden>当前影像缺少可识别的完整颌面范围。可查看各场景的控制项，暂时只能观察原始骨骼。</p>
+   <fieldset id="ctPlan" hidden>
     <div id="ctSummary" hidden>
      <p>勾选要叠加的场景，点击「调整」可返回修改。</p>
      <div id="ctCombined"></div>
@@ -78,7 +79,7 @@
     </div>
     <button id="ctPlay" class="ctPrimary">播放术前术后变化</button>
     <button id="ctRestore">重置当前场景</button>
-   </div>
+   </fieldset>
   </section>
  </div>
  <div id="ctStatus" role="status"></div>

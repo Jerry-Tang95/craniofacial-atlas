@@ -199,12 +199,13 @@ export function createCT(rendering){
    scene.load(data)
    $('ctSkin').disabled=!skin
    $('ctBone').disabled=false
-   for(const item of choices)item.disabled=!frame
-   $('ctPlan').hidden=!frame
-   $('ctTitle').textContent=frame?'':'原始骨骼'
+   for(const item of choices)item.disabled=false
+   $('ctPlan').hidden=false
+   $('ctPlan').disabled=!frame
+   $('ctUnavailable').hidden=!!frame
    $('ctCompare').lastElementChild.textContent=frame?'术后 · 模拟示意':'原始骨骼 · 同步视图'
    selectLayer('bone')
-   if(frame)selectMode(selectedMode||'chin')
+   selectMode(selectedMode||'chin')
    describe()
   })
  }
@@ -278,6 +279,12 @@ export function createCT(rendering){
   }
  }
  function render(){
+  if(!frame){
+   $('ctCombinedHint').textContent=''
+   $('ctAngleText').textContent='截骨量控制后下缘的弧形修整。'
+   $('ctChinGuide').textContent='截骨量控制颏部骨段高度。'
+   return
+  }
   scene.prepare(plans,settings?.mode)
   if(settings){
    adjust(plans[mode].progress)
@@ -329,22 +336,21 @@ export function createCT(rendering){
   }
   if(mode==='angle'){
    const bone=$('ctBone').getAttribute('aria-pressed')==='true'
-   $('ctCutTools').hidden=!bone
+   $('ctCutTools').hidden=false
    $('ctCutPreview').disabled=!value||!cutting()
    $('ctAngleText').textContent=bone?'截骨量控制后下缘的弧形修整，宽度可独立调整。青线标出示意切缘。':'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
-   $('ct-arc').parentElement.firstChild.textContent=bone?'截骨量':'弧形修整'
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
   if(mode==='chin'){
    const bone=$('ctBone').getAttribute('aria-pressed')==='true'
-   $('ct-cut').parentElement.hidden=!bone
+   $('ct-cut').disabled=!bone
    const {height,trim}=chinAmounts(frame,settings,value/100)
    const limited=height<settings.cut*value/100||trim< -settings.length*value/100
    if(bone){
     $('ct-cut').nextElementSibling.textContent=fmt(height)+' mm'
     if(settings.length<0)$('ct-length').nextElementSibling.textContent=fmt(-trim)+' mm'
    }
-   $('ctChinGuide').textContent=!bone?'外观层显示连续轮廓。切换到骨骼层调整截骨量。':
+   $('ctChinGuide').textContent=!bone?'切换到骨骼层调整截骨量。外观层显示连续轮廓。':
     !height?'截骨量为零时不分离骨段。':limited?'已按当前骨段范围限制截骨量或缩短幅度。':
     '截骨量控制颏部骨段高度。青线标出示意切缘。'
    $('ctPlay').disabled=!included||bone&&!height
