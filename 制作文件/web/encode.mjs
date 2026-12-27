@@ -1,3 +1,4 @@
+import {frontier} from './frontier.mjs'
 import {deflateRawSync} from 'node:zlib'
 import {decodeModels,coordinate,scales,modelBytes} from './codec.mjs'
 import {predictNormals} from './normals.mjs'
@@ -37,31 +38,31 @@ export function encodeModels(models){
   words(delta)
   words(diff)
  }
- function triangles(indices){
+ function triangles(indices,vertices){
+  const edges=frontier(vertices)
   let next=0
-  function vertex(index,base){
+  function vertex(index,b,a=-1){
    if(index===next){integer(0);next++}
-   else integer(1+zig(index-base))
+   else if(a>=0&&edges.out[a]===index)integer(1)
+   else if(a>=0&&edges.into[b]===index)integer(2)
+   else integer(3+zig(index-b))
   }
   for(let i=0;i<indices.length;i+=3){
-   let cmd=0
-   search:for(let j=i-3;j>=0&&i-j<=84;j-=3){
-    for(let e=0;e<3;e++){
-     for(let k=0;k<3;k++){
-      if(indices[j+e]===indices[i+(k+1)%3]&&indices[j+(e+1)%3]===indices[i+k]){
-       cmd=1+((i-j)/3-1)*9+e*3+k
-       break search
-      }
-     }
-    }
+   // Encode the most recent reversed edge and its rotation within the
+   // current triangle. Keep the input order even on non-manifold faces.
+   let best=Infinity,k=0
+   for(let j=0;j<3;j++){
+    const rank=edges.rank(indices[i+(j+1)%3],indices[i+j])
+    if(rank<best){best=rank;k=j}
    }
-   integer(cmd)
-   if(!cmd){
-    for(let k=0;k<3;k++)vertex(indices[i+k],indices[i+k-1]||0)
+   if(best===Infinity){
+    integer(0)
+    for(let j=0;j<3;j++)vertex(indices[i+j],indices[i+j-1]||0)
    }else{
-    const k=(cmd-1)%3
-    vertex(indices[i+(k+2)%3],indices[i+(k+1)%3])
+    integer(1+best*3+k)
+    vertex(indices[i+(k+2)%3],indices[i+(k+1)%3],indices[i+k])
    }
+   edges.add(indices[i],indices[i+1],indices[i+2])
   }
  }
  const head=Object.entries(models).map(([id,[pos,,tri,caps,lines,shade]])=>
@@ -71,7 +72,7 @@ export function encodeModels(models){
  raw(metadata)
  for(const [pos,norm,tri,,lines,shade] of Object.values(models)){
   positions(pos)
-  triangles(tri)
+  triangles(tri,pos.length/3)
   const expected=new Uint32Array(norm.buffer)
   const prediction=new Uint32Array(predictNormals(pos,tri).buffer)
   const edits=[]

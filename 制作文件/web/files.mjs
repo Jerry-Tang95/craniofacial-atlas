@@ -41,7 +41,7 @@ export function publicFiles(scope){
   const url=new URL(asset.path,scope)
   for(const policy of ['default','reload']){
    const response=await fetch(url,{signal,mode:'same-origin',redirect:'error',cache:policy})
-   if(!response.ok)throw Error('图谱资源不可用 '+response.status)
+   if(!response.ok)throw Object.assign(Error('图谱资源不可用 '+response.status),{status:response.status})
    const bytes=await stream(response,asset.size,progress)
    if(bytes.length===asset.size&&(!globalThis.crypto?.subtle||await matches(bytes,asset.hash))){
     if(!signal?.aborted)await save(asset,bytes)

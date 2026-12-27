@@ -1,14 +1,20 @@
+import {cacheGuide} from './offline.js'
 import {inflateSync} from 'fflate'
 import {anatomy,modeAssets} from './groups.mjs'
 import {matches,publicFiles} from './files.mjs'
-import {decodeModels,modelBytes} from './codec.mjs'
+import {decodeModels,modelBytes,restoreModels} from './codec.mjs'
 
 const $=id=>document.getElementById(id)
-const {release,files,anchors}=JSON.parse($('atlasManifest').textContent)
-$('atlasManifest').remove()
+function readData(id){
+ const node=$(id)
+ const data=JSON.parse(node.textContent)
+ node.remove()
+ return data
+}
+const {release,files}=readData('atlasManifest')
 const scope=new URL('./',location.href).href
 const storage=publicFiles(scope)
-const assets={models:{},anchors,texture:null}
+const assets={models:{},texture:null}
 const loaded=new Set()
 
 // Only the public 96³ bone texture is generated. If the browser cannot run
@@ -47,34 +53,56 @@ async function texture(){
 }
 async function model(asset,options){
  if(globalThis.crypto?.subtle){
-  const bytes=await storage.get(asset,options)
-  try{
-   const result=decodeModels(bytes)
-   if(await matches(modelBytes(result),asset.decoded))return result
-  }catch{}
+  if(asset.prepared){
+   const saved=await storage.stored(asset.prepared)
+   if(saved){
+    try{
+     const result=restoreModels(saved)
+     options.progress(asset.size)
+     return result
+    }catch{}
+   }
+  }
+  // A tab may outlive a deploy that changes only the compression format.
+  // When the old block has gone, try its independently named original.
+  const bytes=await storage.get(asset,options).catch(error=>{
+   if(error.status!==404&&error.status!==410)throw error
+  })
+  if(bytes){
+   try{
+    const result=decodeModels(bytes),plain=modelBytes(result)
+    if(await matches(plain,asset.decoded)){
+     if(asset.prepared)void storage.save(asset.prepared,plain)
+     return result
+    }
+   }catch{}
+  }
  }
  // Original lossless blocks, decoded by the same path as the offline file.
  const raw=await storage.get(asset.original,{signal:options.signal})
  return JSON.parse(new TextDecoder().decode(inflateSync(raw)))
 }
 
-function meter(keys,bar,status){
+function meter(keys,barId,statusId){
  const sizes=new Map()
  const total=keys.reduce((sum,key)=>sum+files[key].size,0)
- bar.max=total
- bar.value=0
  const mb=n=>(n/1e6).toFixed(2)
  let last=-1
- return key=>bytes=>{
-  sizes.set(key,bytes)
+ function update(){
+  // A cache hit can arrive before the parser reaches the progress bar.
+  const bar=$(barId),status=$(statusId)
+  if(!bar||!status)return
   let done=0
   for(const v of sizes.values())done+=v
   const pct=Math.floor(done*100/total)
   if(pct===last)return
   last=pct
+  bar.max=total
   bar.value=done
   status.textContent=pct<100?'载入中 · '+mb(done)+' / '+mb(total)+' MB':'正在核对数据并准备画面…'
  }
+ update()
+ return key=>bytes=>{sizes.set(key,bytes);update()}
 }
 async function load(keys,signal,progress){
  const pieces=await Promise.all(keys.map(async key=>{
@@ -116,7 +144,7 @@ function choose(groups,title,enter){
  retry.hidden=true
  const show=()=>{if(!signal.aborted&&!dialog.open)dialog.showModal()}
  const timer=setTimeout(show,140)
- load(todo,signal,meter(todo,bar,status)).then(()=>{
+ load(todo,signal,meter(todo,bar.id,status.id)).then(()=>{
   clearTimeout(timer)
   if(signal.aborted)return
   selection=null
@@ -137,8 +165,14 @@ function choose(groups,title,enter){
  })
 }
 function keepAvailable(){
- if(!('serviceWorker' in navigator)||!isSecureContext||!navigator.onLine)return
- const sw=navigator.serviceWorker
+ if(!isSecureContext)return
+ let sw
+ try{
+  sw=navigator.serviceWorker
+  if(!sw)return
+  cacheGuide(scope,release,files,storage)
+ }catch{return} // Browser policy can block access to the service worker getter.
+ if(!navigator.onLine)return
  sw.addEventListener('message',event=>{
   if(event.data?.type==='atlas-update'&&event.data.release!==release){
    const toast=$('toast')
@@ -153,7 +187,7 @@ function keepAvailable(){
 async function prepare(){
  if(!globalThis.HTMLDialogElement||!globalThis.ResizeObserver||!globalThis.WebGL2RenderingContext)return
  const startup=new AbortController()
- const progress=meter(anatomy,$('atlasProgress'),$('atlasStatus'))
+ const progress=meter(anatomy,'atlasProgress','atlasStatus')
  try{
   const [tile]=await Promise.all([texture(),load(anatomy,startup.signal,progress)])
   assets.texture=tile
@@ -163,7 +197,11 @@ async function prepare(){
 const ready=prepare()
 ready.catch(()=>{}) // entry.js handles failures after the static handout has parsed.
 document.currentScript.delivery={
- ready,assets,keepAvailable,
+ ready,keepAvailable,
+ get assets(){
+  if(!assets.anchors)assets.anchors=readData('atlasAnchors')
+  return assets
+ },
  mode(n,procedure,enter){choose(modeAssets(n,procedure),n===4?'外观模拟':'手术演示',enter)},
  ct(enter){choose(['ct'],'CT 解码程序',enter)}
 }

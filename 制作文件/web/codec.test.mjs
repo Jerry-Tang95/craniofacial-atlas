@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {readFileSync} from 'node:fs'
-import {decodeModels,modelBytes} from './codec.mjs'
+import {decodeModels,modelBytes,restoreModels} from './codec.mjs'
 import {encodeModels} from './encode.mjs'
 import {makeTexture} from './texture.mjs'
 import {anatomy,groupFor,modeAssets} from './groups.mjs'
@@ -36,7 +36,21 @@ test('坐标预测和法线修正保留原始位、三角形绕序、切面线�
  const result=decodeModels(encoded)
  assert.deepEqual(modelBytes(result),modelBytes(models))
  assert.deepEqual(result,models)
+ assert.deepEqual(restoreModels(modelBytes(result)),models)
+ assert.throws(()=>restoreModels(modelBytes(result).slice(0,-1)))
  assert.throws(()=>decodeModels(encoded.subarray(0,8)))
+})
+
+test('边界预测覆盖超过窗口的孤立三角形、反向重用、高位索引与退化面',()=>{
+ const count=65536
+ const pos=new Float32Array(count*3),norm=new Float32Array(count*3)
+ const tri=[]
+ for(let i=0;i<600;i++)tri.push(i*3,i*3+1,i*3+2)
+ tri.push(1,0,65535,65535,0,1,65535,1,65534,1,65535,65534,1,1,1)
+ const mesh={test:[pos,norm,new Uint16Array(tri),0,new Float32Array()]}
+ const out=decodeModels(encodeModels(mesh))
+ assert.deepEqual(out,mesh)
+ assert.deepEqual(restoreModels(modelBytes(out)),mesh)
 })
 
 test('在线计算的完整骨面纹理与离线原件逐字节相同',()=>{

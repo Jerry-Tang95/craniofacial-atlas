@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 import {deflateRawSync,gzipSync} from 'node:zlib'
 import {unpack} from '../assets.mjs'
 import {encodeModels} from './encode.mjs'
-import {modelBytes} from './codec.mjs'
+import {modelBytes,restoreModels} from './codec.mjs'
 import {makeTexture} from './texture.mjs'
 import {anatomy,groupFor} from './groups.mjs'
 
@@ -44,8 +44,16 @@ for(const [key,group] of Object.entries(groups)){
   id,row.map((field,i)=>typeof field==='string'?unpack(field,types[i]):field)
  ]))
  const packed=encodeModels(models)
- files[key]={...asset(key,packed),decoded:sha(modelBytes(models)),
+ const bytes=modelBytes(models)
+ files[key]={...asset(key,packed),decoded:sha(bytes),
   original:asset(key+'-original',deflateRawSync(JSON.stringify(group),{level:9}))}
+ if(anatomy.includes(key)){
+  if(!Buffer.from(modelBytes(restoreModels(bytes))).equals(bytes))throw Error('首屏模型缓存校验失败')
+  // Stored by the browser, never uploaded as a second set of downloads.
+  const hash=files[key].decoded,path='prepared/'+hash.slice(0,24)+'.bin'
+  files[key].prepared={path,hash,size:bytes.length}
+  paths.push(path)
+ }
 }
 const tile=unpack(texture)
 const procedural=Buffer.from(tile).equals(makeTexture())
@@ -62,15 +70,20 @@ async function bundle(entry,define={}){
 const textureScript=await bundle('texture-worker.js')
 const client=await bundle('client.js',{TEXTURE_SOURCE:JSON.stringify(textureScript)})
 const source=sha(original)
-const manifest={source,files,anchors}
+const manifest={source,files}
 const progress=read('web/start.html')
 const css=read('web/start.css')
 const release=sha([JSON.stringify(manifest),progress,css,client,read('web/sw.js')].join('\n')).slice(0,24)
-const json=JSON.stringify({...manifest,release}).replaceAll('<','\\u003c')
-replace(/<div id="startup"[^>]*>[\s\S]*?<\/div>/,progress+
- '<script id="atlasManifest" type="application/json">'+json+'</script>'+
- '<script id="atlasWeb">'+client+'</script>')
+const dataBlock=(id,obj)=>'<script id="'+id+'" type="application/json">'+
+ JSON.stringify(obj).replaceAll('<','\\u003c')+'</script>'
+// Begin cache reads or downloads in the first part of the document. The
+// inline font, styles and plate placement tables can arrive in parallel.
+const boot=dataBlock('atlasManifest',{...manifest,release})+'<script id="atlasWeb">'+client+'</script>'
+replace(/<\/title>/,'</title>'+boot)
+replace(/<div id="startup"[^>]*>[\s\S]*?<\/div>/,progress+dataBlock('atlasAnchors',anchors))
 replace(/<\/head>/,'<meta name="atlas-release" content="'+release+'"><style>'+css+'</style></head>')
+const beforeModels=gzipSync(html.slice(0,html.indexOf(boot)+boot.length)).length
+if(beforeModels>12288)throw Error('模型加载前的脚本超过 12 KiB，请推迟非必要数据的解析')
 const core=anatomy.map(k=>files[k]).map(({path,hash,size})=>({path,hash,size}))
 const sw=await bundle('sw.js',{ATLAS_MANIFEST:JSON.stringify({release,shell:sha(html),core,paths})})
 const initial=core.reduce((sum,file)=>sum+file.size,0)+gzipSync(html).length
@@ -80,4 +93,4 @@ for(const [path,bytes] of Object.entries(raw))writeFileSync(resolve(out,path),by
 writeFileSync(resolve(out,'sw.js'),sw)
 writeFileSync(resolve(out,'index.html'),html)
 console.log({source,release,web:sha(html),models:Object.keys(data).length,procedural,
- htmlGzip:gzipSync(html).length,initial,serviceWorker:Buffer.byteLength(sw)})
+ htmlGzip:gzipSync(html).length,beforeModels,initial,serviceWorker:Buffer.byteLength(sw)})

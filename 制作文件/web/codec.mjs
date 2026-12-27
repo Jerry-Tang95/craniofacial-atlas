@@ -1,3 +1,4 @@
+import {frontier} from './frontier.mjs'
 import {inflateSync} from 'fflate'
 import {predictNormals} from './normals.mjs'
 
@@ -54,37 +55,38 @@ function read(input){
   }
   return out
  }
- // Backreferences reuse a reversed edge, including its exact position in
- // the triangle. Faces and vertices retain their original sequence.
- function triangles(count){
-  const indices=new Uint16Array(count)
+ // A reversed boundary edge supplies two indices. If the third one closes
+ // a neighbouring edge as well, use its known endpoint. Preserve winding.
+ function triangles(count,vertices){
+  const indices=new Uint16Array(count),edges=frontier(vertices)
   let next=0
-  function vertex(base){
+  function vertex(b,a=-1){
    const code=integer()
-   const index=code?base+signed(code-1):next
-   if(index===next)next++
+   if(!code)return next++
+   const index=code===1?edges.out[a]:code===2?edges.into[b]:b+signed(code-3)
+   if(!(index>=0&&index<vertices))throw Error('模型顶点索引无效')
    return index
   }
   for(let i=0;i<count;i+=3){
    const cmd=integer()
    if(cmd){
-    const code=cmd-1,k=code%3,e=Math.floor(code/3)%3
-    const prev=i-(Math.floor(code/9)+1)*3
-    if(prev<0)throw Error('模型索引无效')
-    const a=indices[prev+(e+1)%3],b=indices[prev+e]
+    const k=(cmd-1)%3
+    const edge=edges.at(Math.floor((cmd-1)/3))
+    const a=edge&65535,b=edge>>>16
     indices[i+k]=a
     indices[i+(k+1)%3]=b
-    indices[i+(k+2)%3]=vertex(b)
+    indices[i+(k+2)%3]=vertex(b,a)
    }else{
     indices[i]=vertex(i?indices[i-1]:0)
     indices[i+1]=vertex(indices[i])
     indices[i+2]=vertex(indices[i+1])
    }
+   edges.add(indices[i],indices[i+1],indices[i+2])
   }
   return indices
  }
  function model([id,count,faces,caps,lineCount,shade]){
-  const pos=positions(count),tri=triangles(faces)
+  const pos=positions(count),tri=triangles(faces,count/3)
   const norm=predictNormals(pos,tri)
   const bits=new Uint32Array(norm.buffer)
   let last=0
@@ -122,9 +124,29 @@ export function modelBytes(models){
   })])
  }
  const head=new TextEncoder().encode(JSON.stringify(meta))
- const out=new Uint8Array(head.length+size)
- out.set(head)
- let index=head.length
+ const out=new Uint8Array(4+head.length+size)
+ new DataView(out.buffer).setUint32(0,head.length,true)
+ out.set(head,4)
+ let index=4+head.length
  for(const item of data){out.set(item,index);index+=item.length}
  return out
+}
+
+// Only for the three immutable anatomy blocks. Call after checking the
+// entire binary against the digest from the build. No user data is stored.
+export function restoreModels(bytes){
+ const size=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0,true)
+ const head=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+size)))
+ let at=4+size
+ function field(value){
+  if(!Array.isArray(value))return value
+  const [type,n]=value
+  const Type={Float32Array,Uint16Array,Uint8Array}[type]
+  const data=bytes.slice(at,at+n)
+  at+=n
+  return new Type(data.buffer)
+ }
+ const models=Object.fromEntries(head.map(([id,row])=>[id,row.map(field)]))
+ if(at!==bytes.length)throw Error('本机缓存长度异常')
+ return models
 }

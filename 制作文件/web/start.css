@@ -15,3 +15,9 @@
 #loadRetry{background:var(--mint);color:#102831;font-weight:650}
 #atlasLoad [hidden],#startup [hidden]{display:none!important}
 #atlasLoad::backdrop{backdrop-filter:none;background:#07121d85}
+#cachePanel{padding:14px 16px;border-radius:12px;background:#0d1c28}
+#cachePanel h3{margin:0}
+#cacheState{color:#c7d6e2;font-size:13px;line-height:1.6}
+#cacheAll{display:block;background:var(--mint);color:#102831;font-size:13px;font-weight:650;min-height:42px;border-radius:9px;padding:8px 14px;margin-top:12px}
+#cacheProgress{width:100%;height:8px;accent-color:var(--mint);margin-top:8px}
+#cachePanel [hidden]{display:none!important}

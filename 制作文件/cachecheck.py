@@ -46,6 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         log.append(key)
         if action=='wait':gate.wait(timeout=15)
         if action=='reject':return self.send_error(503)
+        if action=='removed':return self.send_error(404)
         if action=='corrupt':
             faults.pop(key)
             data=bytes([data[0]^1])+data[1:]
@@ -77,7 +78,12 @@ def run(browser,site):
         if expect=='3d':
             page.wait_for_selector('#startup',state='detached')
             assert not page.is_visible('#lesson')
+            narrow=page.is_visible('#showInfo')
+            if narrow:page.tap('#showInfo')
             page.wait_for_selector('#nerve')
+            if narrow:
+                page.tap('#showInfo')
+                page.wait_for_selector('#right',state='hidden')
         elif expect=='lesson':
             page.wait_for_selector('#lesson')
             assert page.is_visible('#lessonReason')
@@ -145,19 +151,43 @@ def run(browser,site):
     p=visit(ctx)
     assert p.evaluate('performance.getEntriesByType("navigation")[0].transferSize')==0
     assert not [k for k in log if k!='sw.js'],log
+    # A damaged prepared copy is rebuilt from the cached public model,
+    # even offline. Corrupt a byte without changing its length.
+    prepared=manifest['files']['vault']['prepared']
+    assert p.evaluate("""async path=>{
+      const scope=new URL('./',location.href).href
+      const cache=await caches.open('craniofacial-assets-v1:'+scope)
+      const url=new URL(path,scope)
+      const bytes=new Uint8Array(await (await cache.match(url)).arrayBuffer())
+      bytes[0]^=255
+      await cache.put(url,new Response(bytes))
+      return (await cache.keys()).filter(k=>k.url.includes('/prepared/')).length===3
+    }""",prepared['path'])
+    p.close()
+    ctx.set_offline(True)
+    p=visit(ctx)
+    p.wait_for_function("""async asset=>{
+      const r=await caches.match(new URL(asset.path,location.href))
+      if(!r)return false
+      const d=await crypto.subtle.digest('SHA-256',await r.arrayBuffer())
+      return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,'0')).join('')===asset.hash
+    }""",arg=prepared)
+    print('damaged decoded copy repaired offline from the compressed model',flush=True)
+    ctx.set_offline(False)
     # Eviction and corruption must be recoverable on a subsequent navigation.
-    await_fix="""async path=>{
+    await_fix="""async ([path,prepared])=>{
       const scope=new URL('./',location.href).href
       const cache=await caches.open('craniofacial-assets-v1:'+scope)
       const keys=await cache.keys()
       const shell=keys.find(k=>k.url.startsWith(scope+'index.html?atlas='))
       if(!shell)throw Error('missing shell')
       await cache.delete(shell)
+      await cache.delete(new URL(prepared,scope))
       await cache.put(new URL(path,scope),new Response('damaged'))
       const other=await caches.open('unrelated-app')
       await other.put('./different-page',new Response('keep'))
     }"""
-    p.evaluate(await_fix,name('vault'))
+    p.evaluate(await_fix,[name('vault'),prepared['path']])
     p.close()
     p=visit(ctx)
     controlled(p)
@@ -252,6 +282,71 @@ def run(browser,site):
     p.wait_for_selector('#nerve')
     ctx.close()
     print('failed startup: handout and retry available',flush=True)
+    ctx=browser.new_context()
+    log.clear()
+    faults[name('chin')]='removed'
+    p=visit(ctx)
+    controlled(p)
+    p.click('#nav [data-mode="5"]')
+    loaded(p)
+    p.click('[data-step="4"]')
+    assert manifest['files']['chin']['original']['path'] in log
+    assert p.is_visible('#nav [data-mode="5"].on')
+    faults.clear()
+    ctx.close()
+    print('retired block recovered from the exact offline payload',flush=True)
+    ctx=browser.new_context(viewport={'width':320,'height':660},has_touch=True)
+    log.clear()
+    p=visit(ctx)
+    controlled(p)
+    p.tap('#help')
+    p.wait_for_selector('#cacheAll')
+    assert not [x for x in log if x not in head and x!='sw.js']
+    assert p.evaluate("""()=>{const r=document.getElementById('cacheAll').getBoundingClientRect()
+       return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.height>=40}""")
+    gate.clear()
+    for k,asset in manifest['files'].items():
+        if k not in ('texture','face','base','vault'):faults[asset['path']]='wait'
+    p.tap('#cacheAll')
+    p.wait_for_selector('#cacheProgress')
+    p.tap('#cacheAll')
+    p.wait_for_function("document.getElementById('cacheState').textContent.includes('已暂停')")
+    p.tap('#cacheAll')
+    p.wait_for_selector('#cacheProgress')
+    p.tap('#close')
+    gate.set()
+    faults.clear()
+    faults[name('ct')]='reject'
+    p.tap('#help')
+    p.tap('#cacheAll')
+    p.wait_for_function("document.getElementById('cacheState').textContent.includes('部分资源')")
+    assert p.is_visible('#cacheAll')
+    faults.clear()
+    log.clear()
+    p.tap('#cacheAll')
+    p.wait_for_function("document.getElementById('cacheState').textContent.includes('本版已缓存')")
+    assert log.count(name('ct'))==1
+    assert not [x for x in log if x in head or x==name('profile')],log
+    assert not p.is_visible('#cacheAll')
+    p.close()
+    ctx.set_offline(True)
+    log.clear()
+    p=visit(ctx)
+    p.tap('#help')
+    p.wait_for_function("document.getElementById('cacheState').textContent.includes('本版已缓存')")
+    p.tap('#close')
+    p.set_viewport_size({'width':1440,'height':900})
+    for selector in ['[data-mode="1"]','[data-mode="3"]','[data-mode="5"]',
+                     '[data-mode="2"]','[data-proc="2"]','[data-proc="3"]',
+                     '[data-proc="6"]','[data-proc="7"]','[data-mode="4"]']:
+        p.locator(selector).first.click()
+        loaded(p)
+        p.wait_for_selector(selector+'.on')
+    p.click('#ctOpen')
+    p.wait_for_selector('#ct[open]')
+    assert not [x for x in log if x!='sw.js'],log
+    ctx.close()
+    print('narrow touch layout, pause, close, resume, failed file retry and complete offline tour passed',flush=True)
     assert not errors,errors
 
 with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
