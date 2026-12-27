@@ -1,5 +1,3 @@
-import {storageName} from './files.mjs'
-
 // Attach after the atlas has registered its own help action. Checking storage
 // and fetching optional assets are intentionally outside the startup path.
 export function cacheGuide(scope,release,files,storage){
@@ -37,7 +35,7 @@ export function cacheGuide(scope,release,files,storage){
    bar.hidden=button.hidden=true
    if(closed)return
    try{
-    const store=await caches.open(storageName(scope))
+    const store=await storage.cache
     if(!sw.controller||!await store.match(shell))throw Error()
     const pending=await Promise.all(list.map(async file=>await storage.stored(file)?null:file))
     if(closed||check!==version)return

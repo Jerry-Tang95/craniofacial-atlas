@@ -18,9 +18,9 @@
 
 ## 复用与更新
 
-普通重开由 `sw.js` 处理站点根路径和 `index.html` 的导航。其他网址、链接、文件句柄、Blob、影像和照片均不在导航处理范围中。脚本与页面共用按站点路径隔离的 Cache Storage，只写入构建清单中的公开数据和校验过的首页。模型文件名含内容摘要，修改讲义时可复用模型。首次打开某项功能仍可能需要联网。
+普通重开由 `sw.js` 处理站点根路径和 `index.html` 的导航。其他网址、链接、文件句柄、Blob、影像和照片均不在导航处理范围中。脚本与页面共用按站点路径隔离的公开资源缓存。默认使用 Cache Storage。首次打开空缓存时，`storage.mjs` 会写入一个临时标记，立即读回并删除。在 Windows WebKit 的某些持久配置里，写入操作显示成功，读回却不存在。仅在这种情况下，页面和服务工作线程才改用本站的 IndexedDB 保存经校验的网页和公开数据。浏览器明确禁止存储时，仍允许在线使用。模型文件名含内容摘要，修改讲义时可复用模型。首次打开某项功能仍可能需要联网。
 
-浏览器还可以保存三组已核验的首屏解码结果，共约 3.20 MB。它们只存在于本站的 Cache Storage 中，存储键使用 `prepared/` 前缀，不会向服务器请求这个路径。下次打开先比对长度和 SHA-256，通过后恢复原始类型的顶点、面、轮廓与顶点阴影。损坏或缺失时从压缩包重建，无法写入缓存时仍可完成本次加载。
+浏览器还可以保存三组已核验的首屏解码结果，共约 3.20 MB。它们只存在于本站的本地缓存中，存储键使用 `prepared/` 前缀，不会向服务器请求这个路径。下次打开先比对长度和 SHA-256，通过后恢复原始类型的顶点、面、轮廓与顶点阴影。损坏或缺失时从压缩包重建，无法写入缓存时仍可完成本次加载。
 
 在「使用说明」中，`offline.js` 检查当前版本的入口与所有公开数据块。「缓存全部演示」只取未缓存的公开资源，同一时间最多下载两个文件。首次访问后一般还需约 2.44 MB。关闭说明或点暂停会停止当前请求，再次开始时按完整数据包续传。完成后再次核验缓存，空间不足或网络错误可以重试。在线与断网都可在说明里查看当前状态。
 
@@ -34,10 +34,16 @@
 npm test
 npm run build:site
 python cachecheck.py
+python cachecheck.py --persistent chrome
+python cachecheck.py --persistent msedge
+python cachecheck.py --persistent firefox
+python cachecheck.py --persistent webkit
 $url = 'https://jerry-tang95.github.io/craniofacial-atlas/'
 python speedcheck.py $url --repeat 3 --require-cache
 python speedcheck.py $url --disk --offline --require-cache
 python comparecheck.py --before '../颌面图谱.html' --site $url --repeat 1 --gpu
 ```
 
-`cachecheck.py` 使用本机临时 HTTP 服务，模拟缺失、等长损坏、取消、断网重建、窄屏触控、暂停续传、整站离线演示、未完成的部署和替换版本。功能与影像回归脚本的 `--site` 会限制网络请求，使用公开或合成测试数据。不能将这些功能脚本的首绘数值代替独立测速。
+`cachecheck.py` 使用本机临时 HTTP 服务，模拟缺失、等长损坏、取消、断网重建、窄屏触控、暂停续传、整站离线演示、未完成的部署和替换版本。加 `--persistent` 后使用独立临时配置，缓存全部演示，重启浏览器后关闭测试服务器，再验证打开新标签和浏览器重启。使用 Firefox 与 WebKit 选项须已安装对应的 Playwright 浏览器。Windows WebKit 自动化测试不能等同于真机 Safari 验证。
+
+功能与影像回归脚本的 `--site` 会限制网络请求，使用公开或合成测试数据。不能将这些功能脚本的首绘数值代替独立测速。

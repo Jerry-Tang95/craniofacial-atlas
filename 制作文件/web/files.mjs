@@ -1,17 +1,13 @@
 // Both scopes handle only the site's own build artifacts. No file handles,
 // user input, CT messages, photos, search queries or arbitrary URLs enter here.
-export function storageName(scope){
- return 'craniofacial-assets-v1:'+scope
-}
+import {openStorage} from './storage.mjs'
 export async function matches(bytes,expected){
  if(!globalThis.crypto?.subtle)return false
  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
  return hash.every((v,i)=>v===parseInt(expected.slice(i*2,i*2+2),16))
 }
 export function publicFiles(scope){
- const cache=(async()=>{
-  try{return await caches.open(storageName(scope))}catch{return null}
- })()
+ const cache=openStorage(scope).catch(()=>null)
  async function save(asset,bytes){
   try{
    const store=await cache
@@ -51,7 +47,7 @@ export function publicFiles(scope){
   }
   throw Error('图谱资源校验失败')
  }
- return {get,stored,save}
+ return {get,stored,save,cache}
 }
 
 async function stream(response,size,progress){

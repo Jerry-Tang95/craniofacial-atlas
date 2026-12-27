@@ -1,6 +1,6 @@
 """Run the real Pages build under a subdirectory, using a local HTTP server.
 
-No routing, synthetic browser responses, uploads or persistent browser profile.
+No routing, synthetic browser responses, uploads or user browser profiles.
 Exercise integrity, cross-release replacement, offline use, and recovery.
 """
 import argparse
@@ -10,12 +10,15 @@ import re
 import threading
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from sitecheck import loaded
 
 parser=argparse.ArgumentParser()
 parser.add_argument('site',type=Path,nargs='?',default=Path('site'))
+parser.add_argument('--persistent',choices=('chrome','msedge','firefox','webkit'),
+                    help='restart a dedicated browser profile with the local server stopped')
 args=parser.parse_args()
 scope='/craniofacial-atlas/'
 files={p.relative_to(args.site).as_posix():p.read_bytes()
@@ -349,14 +352,71 @@ def run(browser,site):
     print('narrow touch layout, pause, close, resume, failed file retry and complete offline tour passed',flush=True)
     assert not errors,errors
 
+def persistent(pw,engine,site,server):
+    # Shut down the serving process instead of relying on a browser's
+    # "offline" switch. Some engines can reject navigation before the worker
+    # gets a chance to answer. Reopen the same isolated profile twice.
+    use_channel=engine in ('chrome','msedge')
+    driver=pw.chromium if use_channel else getattr(pw,engine)
+    options={'channel':engine} if use_channel else {}
+    errors=[]
+    def exercise(ctx,phase):
+        log.clear()
+        page=ctx.new_page()
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        res=page.goto(site,wait_until='load')
+        assert res.status==200 and page.url==site
+        page.wait_for_selector('#startup',state='detached')
+        assert page.get_attribute('meta[name="atlas-release"]','content')==release
+        page.wait_for_function('!!navigator.serviceWorker.controller',polling=100)
+        page.click('#nerve')
+        assert page.get_attribute('#xray','aria-pressed')=='true'
+        page.click('#help')
+        if phase=='first':page.click('#cacheAll')
+        page.wait_for_function("document.getElementById('cacheState')?.textContent.includes('本版已缓存')")
+        page.click('#close')
+        page.click('[data-mode="5"]')
+        loaded(page)
+        page.click('[data-step="4"]')
+        page.click('#ctOpen')
+        page.wait_for_selector('#ct[open]')
+        if phase!='first':
+            assert not [path for path in log if path.startswith('assets/')],log
+        assert not errors,errors
+        print(engine,phase,'passed, server requests',len(log),flush=True)
+        page.close()
+    with TemporaryDirectory(prefix='atlas-persistent-') as folder:
+        def launch():
+            return driver.launch_persistent_context(folder,viewport={'width':1280,'height':820},**options)
+        ctx=launch()
+        try:
+            exercise(ctx,'first')
+            exercise(ctx,'reopen')
+        finally:ctx.close()
+        ctx=launch()
+        try:
+            exercise(ctx,'restart')
+            server.shutdown()
+            server.server_close()
+            exercise(ctx,'no server')
+        finally:ctx.close()
+        ctx=launch()
+        try:
+            exercise(ctx,'restart without server')
+        finally:ctx.close()
+
 with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(channel='chrome')
-            run(browser,f'http://127.0.0.1:{server.server_port}'+scope)
-            browser.close()
+            site=f'http://127.0.0.1:{server.server_port}'+scope
+            if args.persistent:
+                persistent(pw,args.persistent,site,server)
+            else:
+                browser=pw.chromium.launch(channel='chrome')
+                try:run(browser,site)
+                finally:browser.close()
     finally:
         gate.set()
         server.shutdown()

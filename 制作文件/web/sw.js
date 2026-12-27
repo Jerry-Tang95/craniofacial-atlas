@@ -1,4 +1,4 @@
-import {matches,publicFiles,storageName} from './files.mjs'
+import {matches,publicFiles} from './files.mjs'
 
 // Only serve the two public entry URLs. Hashed data blocks are loaded by
 // the page itself, including on the first visit before there is a controller.
@@ -6,11 +6,12 @@ const {release,shell,core,paths}=ATLAS_MANIFEST
 const scope=self.registration.scope
 const index=new URL('index.html',scope).href
 const key=new URL('index.html?atlas='+release,scope).href
-const cacheName=storageName(scope)
+const files=publicFiles(scope)
 const validURL=url=>url===scope||url===index
 
 async function install(){
- const cache=await caches.open(cacheName)
+ const cache=await files.cache
+ if(!cache)throw Error('本机缓存不可用')
  // Usually the first navigation is still in the browser's HTTP cache.
  // A new deployment can reach the CDN before the old entry has expired.
  let response=await fetch(scope,{cache:'force-cache',redirect:'error'})
@@ -19,7 +20,6 @@ async function install(){
   response=await fetch(key,{cache:'no-store',redirect:'error'})
   if(!await correct())throw Error('网页版本尚未同步')
  }
- const files=publicFiles(scope)
  await Promise.all(core.map(asset=>files.get(asset)))
  // Commit the new entry last. A failed or interrupted install must leave
  // the previous, working version available to the next navigation.
@@ -29,7 +29,7 @@ async function install(){
 self.addEventListener('install',event=>event.waitUntil(install()))
 
 async function activate(){
- const cache=await caches.open(cacheName)
+ const cache=await files.cache
  const keep=new Set(paths.map(path=>new URL(path,scope).href))
  keep.add(key)
  for(const request of await cache.keys()){
@@ -45,7 +45,7 @@ self.addEventListener('activate',event=>event.waitUntil(activate()))
 
 async function navigate(request){
  try{
-  const cache=await caches.open(cacheName)
+  const cache=await files.cache
   const response=await cache.match(key)
   if(response&&await matches(await response.clone().arrayBuffer(),shell))return response
  }catch{}
@@ -53,7 +53,7 @@ async function navigate(request){
  const fresh=await fetch(request)
  try{
   if(fresh.ok&&await matches(await fresh.clone().arrayBuffer(),shell)){
-   await (await caches.open(cacheName)).put(key,fresh.clone())
+   await (await files.cache).put(key,fresh.clone())
   }
  }catch{}
  return fresh
