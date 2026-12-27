@@ -1,0 +1,15 @@
+<div id="startup" role="status" aria-live="polite">
+ <strong>颌面图谱</strong>
+ <progress id="atlasProgress" aria-label="三维模型加载进度"></progress>
+ <span id="atlasStatus">正在准备三维模型…</span>
+ <button id="atlasRead" type="button" hidden>先读文字讲义</button>
+</div>
+<dialog id="atlasLoad" aria-labelledby="loadTitle" aria-describedby="loadInfo">
+ <h2 id="loadTitle">正在打开</h2>
+ <progress id="loadProgress" aria-label="资料加载进度"></progress>
+ <p id="loadInfo" role="status"></p>
+ <div>
+  <button id="loadCancel" type="button" autofocus>取消</button>
+  <button id="loadRetry" type="button" hidden>重试</button>
+ </div>
+</dialog>

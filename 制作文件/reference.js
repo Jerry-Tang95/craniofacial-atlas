@@ -77,7 +77,7 @@ export function createReference(scene,assets=readAtlas()){
   g.setAttribute('position',new T.BufferAttribute(unpack(positions,Float32Array),3))
   g.setAttribute('normal',new T.BufferAttribute(unpack(normals,Float32Array),3))
   g.setIndex(new T.BufferAttribute(unpack(indices,Uint16Array),1))
-  if(typeof shade==='string'){
+  if(typeof shade==='string'||shade instanceof Uint8Array){
    const ao=unpack(shade,Uint8Array)
    const colors=new Float32Array(ao.length*3)
    for(let i=0;i<ao.length;i++){

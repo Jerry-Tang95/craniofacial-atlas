@@ -11,9 +11,11 @@ import subprocess
 import numpy as np
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from sitecheck import public_url, guard, visit
 
 parser = argparse.ArgumentParser()
 parser.add_argument('html', type=Path, nargs='?', default=Path('颌面图谱.html'))
+parser.add_argument('--site',type=public_url)
 parser.add_argument('--samples', type=Path, required=True)
 parser.add_argument('--raw', type=Path)
 parser.add_argument('--formats',type=Path,help='optional external synthetic DICOM format fixtures')
@@ -30,11 +32,11 @@ with sync_playwright() as pw:
     if args.cycles:
         flags.append('--enable-precise-memory-info')
     b = pw.chromium.launch(channel=args.browser, args=flags)
-    p = b.new_page(offline=True, viewport={'width':1280,'height':820})
+    p = b.new_page(offline=not args.site,service_workers='block',viewport={'width':1280,'height':820})
     p.set_default_timeout(120000)
     p.on('pageerror', lambda e: errors.append(str(e)))
     p.on('console', lambda m: errors.append(m.text[:160]) if m.type=='error' else None)
-    p.on('request', lambda r: errors.append('network') if r.url.startswith('http') else None)
+    guard(p,args.site,errors)
     if args.geometry:
         script = subprocess.check_output(['node','--input-type=module','-e',"""
             import {build} from 'esbuild'
@@ -42,7 +44,7 @@ with sync_playwright() as pw:
             process.stdout.write(r.outputFiles[0].text)
         """],cwd=Path(__file__).resolve().parent,encoding='utf8')
         p.add_init_script(script)
-    p.goto(args.html.resolve().as_uri())
+    visit(p,args.site or args.html.resolve().as_uri())
     p.wait_for_selector('#startup', state='detached')
 
     def click(selector):
@@ -110,6 +112,7 @@ with sync_playwright() as pw:
         settle()
 
     click('#ctOpen')
+    p.wait_for_selector('#ct[open]')
     p.locator('#ctInput').set_input_files({'name':'bad.dcm','mimeType':'application/dicom','buffer':b'bad'})
     p.wait_for_selector('#ctStatus.ctError')
     assert p.locator('#ctWork').is_hidden()
@@ -454,4 +457,4 @@ with sync_playwright() as pw:
     p.wait_for_selector('#amount')
     assert not errors,errors
     b.close()
-    print('offline CT passed')
+    print('online CT passed' if args.site else 'offline CT passed')

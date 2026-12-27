@@ -8,10 +8,12 @@ from statistics import median
 import argparse
 import json
 from playwright.sync_api import sync_playwright
+from sitecheck import public_url, guard, visit, loaded
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--before', required=True, type=Path)
 parser.add_argument('--after', type=Path, default=Path('颌面图谱.html'))
+parser.add_argument('--site',type=public_url,help='compare --before to the published site')
 parser.add_argument('--repeat', type=int, default=3)
 parser.add_argument('--gpu', action='store_true')
 parser.add_argument('--samples', type=Path)
@@ -19,7 +21,7 @@ parser.add_argument('--raw',type=Path)
 parser.add_argument('--ct-drag',action='store_true',help='also measure S5 bone slider inputs through the last indexed draw')
 args = parser.parse_args()
 assert args.repeat>0 and (not (args.raw or args.ct_drag) or args.samples)
-urls = [args.before.resolve().as_uri(), args.after.resolve().as_uri()]
+urls = [args.before.resolve().as_uri(), args.site or args.after.resolve().as_uri()]
 samples = {}
 if args.samples:
     available = {f.stem.split('_')[0]:f for f in args.samples.rglob('*.dcm')}
@@ -122,13 +124,14 @@ def measure_ct_drag(p,metrics):
         metrics['ct_'+mode+'_ms']=round(median(readings),2)
 
 def run(browser,side,round_index):
-    p=browser.new_page(viewport={'width':1440,'height':900},offline=True,device_scale_factor=1)
+    site=args.site if side else None
+    p=browser.new_page(viewport={'width':1440,'height':900},offline=not site,service_workers='block',device_scale_factor=1)
     p.set_default_timeout(90000)
     p.on('pageerror',lambda e:errors.append(str(e)))
-    p.on('request',lambda r:errors.append('network') if r.url.startswith('http') else None)
+    guard(p,site,errors)
     p.on('console',lambda msg:errors.append(msg.text[:160]) if msg.type=='error' else None)
     p.add_init_script(instrumentation)
-    p.goto(urls[side])
+    visit(p,urls[side])
     p.wait_for_function('!!window.firstDraw',polling=100)
     p.wait_for_timeout(1800)
     p.request_gc()
@@ -154,9 +157,11 @@ def run(browser,side,round_index):
         ]:
             for selector in actions:
                 p.locator(selector).first.click()
+                if site:loaded(p)
             p.wait_for_timeout(1600)
             check(name,p.evaluate('screenDigest()'))
     p.click('[data-mode="4"]')
+    if site:loaded(p)
     p.wait_for_timeout(1600)
     if not round_index:
         check('appearance',p.evaluate('screenDigest()'))
@@ -186,14 +191,16 @@ def run(browser,side,round_index):
             check(label+'_screen',p.evaluate('screenDigest()'))
     p.close()
     if samples:
-        p=browser.new_page(viewport={'width':1280,'height':820},offline=True)
+        p=browser.new_page(viewport={'width':1280,'height':820},offline=not site,service_workers='block')
         p.set_default_timeout(90000)
         p.on('pageerror',lambda e:errors.append(str(e)))
-        p.on('request',lambda r:errors.append('network') if r.url.startswith('http') else None)
+        guard(p,site,errors)
         p.on('console',lambda msg:errors.append(msg.text[:160]) if msg.type=='error' else None)
         p.add_init_script(instrumentation)
-        p.goto(urls[side])
+        visit(p,urls[side])
+        p.wait_for_selector('#startup',state='detached')
         p.click('#ctOpen')
+        p.wait_for_selector('#ct[open]')
         elapsed=total=0
         for tag,path in samples.items():
             p.evaluate('window.meshResult=null')

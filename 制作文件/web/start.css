@@ -1,0 +1,17 @@
+#startup{background:radial-gradient(ellipse at center,#1b3242,#101b27 64%);gap:16px}
+#startup:before{display:none}
+#startup strong{font-size:22px;letter-spacing:.08em;color:#eef9ff}
+#startup span,#atlasLoad p{font-size:13px;font-variant-numeric:tabular-nums;color:#bbccda}
+#startup progress,#atlasLoad progress{display:block;width:min(260px,80vw);height:5px;border:0;appearance:none;accent-color:var(--mint);background-color:#324958;border-radius:6px;overflow:hidden}
+#atlasLoad progress{width:100%}
+#startup progress::-webkit-progress-bar,#atlasLoad progress::-webkit-progress-bar{background:#324958}
+#startup progress::-webkit-progress-value,#atlasLoad progress::-webkit-progress-value{background:var(--mint);border-radius:6px}
+#startup button{color:var(--mint);background:transparent;border:1px solid #62e6ce44;border-radius:9px;font-size:13px}
+#startup button:hover{background:#62e6ce14}
+#atlasLoad{width:min(360px,92vw);padding:22px}
+#atlasLoad h2{font-size:17px;margin:0 0 16px}
+#atlasLoad>div{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+#atlasLoad button{min-height:42px;min-width:72px;border-radius:9px;border:1px solid var(--border)}
+#loadRetry{background:var(--mint);color:#102831;font-weight:650}
+#atlasLoad [hidden],#startup [hidden]{display:none!important}
+#atlasLoad::backdrop{backdrop-filter:none;background:#07121d85}

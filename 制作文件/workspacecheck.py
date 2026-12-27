@@ -6,9 +6,11 @@ import re
 import numpy as np
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from sitecheck import public_url, guard, visit, loaded
 
 parser = argparse.ArgumentParser()
 parser.add_argument('html', nargs='?', default='颌面图谱.html', type=Path)
+parser.add_argument('--site',type=public_url)
 parser.add_argument('--browser', default='chrome',help='chrome, msedge, firefox or webkit')
 parser.add_argument('--samples', type=Path,help='optional external fixtures for the S5 CT browser smoke test')
 parser.add_argument('--screens', type=Path)
@@ -27,13 +29,13 @@ with sync_playwright() as pw:
         # In Playwright WebKit for Windows, offline=True also blocks file://
         # navigation. Deny both HTTP and HTTPS and count attempted requests.
         webkit=args.browser=='webkit'
-        page=browser.new_page(offline=not webkit,**options)
-        if webkit:
+        page=browser.new_page(offline=not webkit and not args.site,service_workers='block',**options)
+        if webkit and not args.site:
             page.route(re.compile('^https?://'),lambda route:route.abort())
         page.set_default_timeout(35000)
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('console',lambda m:errors.append(m.text[:180]) if m.type=='error' else None)
-        page.on('request',lambda r:errors.append('network') if r.url.startswith('http') else None)
+        guard(page,args.site,errors)
         return page
 
     p=new_page(viewport={'width':1440,'height':900},reduced_motion='reduce')
@@ -47,11 +49,13 @@ with sync_playwright() as pw:
             if(type==='webgl2'&&context&&!window.firstGraphics)window.firstGraphics=context
             return context
         }""")
-    p.goto(args.html.resolve().as_uri())
+    url=args.site or args.html.resolve().as_uri()
+    visit(p,url)
     p.wait_for_selector('#startup', state='detached')
 
     def click(selector):
         p.locator(selector).first.click()
+        if args.site:loaded(p)
 
     def shot(name):
         p.wait_for_timeout(450)
@@ -67,6 +71,7 @@ with sync_playwright() as pw:
         p.fill('#query', text)
         assert p.locator('#hits button').count() > 0, text
         p.keyboard.press('Enter')
+        if args.site:loaded(p)
         assert not p.locator('#finder').is_visible()
 
     def save():
@@ -362,7 +367,7 @@ with sync_playwright() as pw:
         # actual browser touch input, not desktop clicks on a narrow viewport.
         p=new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
                    device_scale_factor=1,reduced_motion='reduce')
-        p.goto(args.html.resolve().as_uri())
+        visit(p,url)
         p.wait_for_selector('#startup',state='detached')
         session=p.context.new_cdp_session(p)
         def touch(action,points):
@@ -397,6 +402,7 @@ with sync_playwright() as pw:
         p.locator('#hits button').first.tap()
         assert p.inner_text('#info h1')=='右上第一前磨牙'
         p.locator('#nav [data-mode="4"]').tap()
+        if args.site:loaded(p)
         p.locator('#showInfo').tap()
         p.locator('#brush').tap()
         assert p.is_visible('#endBrush') and p.is_disabled('#quickUndo') and p.is_hidden('#adjust')
@@ -411,7 +417,7 @@ with sync_playwright() as pw:
                 HTMLCanvasElement.prototype.getContext=function(name,...args){
                     return name==='webgl2'?null:get.call(this,name,...args)
                 }""")
-        p.goto(args.html.resolve().as_uri())
+        visit(p,url)
         p.wait_for_selector('#lesson')
         assert p.locator('#lesson section:visible').count()==22 and p.locator('#view').is_hidden()
         assert p.locator('#lesson').evaluate('e=>e.scrollWidth<=e.clientWidth+1')

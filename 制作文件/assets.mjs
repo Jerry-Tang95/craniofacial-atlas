@@ -1,5 +1,9 @@
 import {inflateSync} from 'fflate'
 
+// Only the Pages build supplies this adapter. Opening the single file never
+// consults the network, Cache Storage or a service worker.
+export const delivery=typeof document==='undefined'?null:document.getElementById('atlasWeb')?.delivery
+
 // Each attribute is an independent, lossless block. Keep the fallback for
 // browsers without typed-array Base64 methods, including offline WebViews.
 function bytes(text){
@@ -9,6 +13,7 @@ function bytes(text){
  return out
 }
 export function unpack(encoded,Type=Uint8Array){
+ if(encoded instanceof Type)return encoded
  const packed=bytes(encoded.slice(1))
  if(encoded[0]==='r')return new Type(packed.buffer)
  const data=inflateSync(packed)
@@ -27,6 +32,7 @@ export function unpack(encoded,Type=Uint8Array){
 }
 
 export function readAtlas(){
+ if(delivery)return delivery.assets
  const node=document.getElementById('data')
  const {data,anchors,texture}=JSON.parse(node.textContent)
  node.remove()

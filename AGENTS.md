@@ -32,6 +32,7 @@ CT 导入与术前术后对比的专项约定见 [制作文件/AGENTS.md](制作
 | `hi.json`、`meshes/` | 原始模型索引和网格 |
 | `geometry.json`、`texture.bin` | 构建所需的几何和纹理数据 |
 | `build.mjs`、`package-lock.json` | 单文件打包和依赖锁定 |
+| `web/`、`cachecheck.py`、`speedcheck.py`、`sitecheck.py` | GitHub Pages 在线分包、缓存更新、性能和一致性验证 |
 | `ATTRIBUTION.md` | 模型来源、授权与署名 |
 
 ## 构建与交付
@@ -69,7 +70,9 @@ Get-FileHash -LiteralPath '颌面图谱.html','../颌面图谱.html'
 
 公开仓库为 [craniofacial-atlas](https://github.com/Jerry-Tang95/craniofacial-atlas)，网站入口为 [颌面图谱](https://jerry-tang95.github.io/craniofacial-atlas/)。
 
-获得推送授权后，将验证过的根目录 HTML 与相关源码一并提交。推送至 `main` 时，若交付页或 `.github/workflows/pages.yml` 有修改，GitHub Actions 会将交付页作为 `index.html` 发布。仅发布网页，源码和截图留在仓库中。发布后用 `gh run list --workflow pages.yml` 检查部署结果，并打开公开网址验证模型和交互。
+获得推送授权后，将验证过的根目录 HTML 与相关源码一并提交。[Pages 工作流](.github/workflows/pages.yml)在交付页、在线构建代码或工作流等文件更新时，执行 `npm test` 和 `npm run build:site`，将根目录交付页拆分为在线首页、缓存脚本和按需数据包。仅发布生成的 `制作文件/site/`，源码、测试资料与截图留在本地或仓库。离线页继续内嵌全部资源。在线版仅缓存本站的公开应用资源，禁止缓存用户导入的 CT 和照片。
+
+发布后用 `gh run list --workflow pages.yml` 检查部署结果，打开公开网址验证模型与交互。公网 HTML 与离线单文件的封装不同。可比对线上和本地生成的 `site/index.html`，并用 `comparecheck.py --before ../颌面图谱.html --site <站点根地址> --gpu --repeat 1` 验证三维结果。`speedcheck.py` 在没有请求拦截的独立浏览器里测量首次访问、重开及重启后的表现。详细命令见 [README.md](README.md)。
 
 ## 功能约定
 

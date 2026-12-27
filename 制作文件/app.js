@@ -1,5 +1,6 @@
 import {renderCanvas,present} from './surface.js'
 import {showLesson} from './reader.js'
+import {delivery} from './assets.mjs'
 import {createTools,notify} from './tools.js'
 import {
  createReference,material,upperIds,cheekIds,skinIds,
@@ -537,7 +538,15 @@ function goStep(index,compare=false){
  if(newPlan()&&index===3)orient(2)
  if(proc===5&&index===3)orient(['short','long'].includes(chinMove)?0:1)
 }
-function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
+function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0,after){
+ const enter=()=>{
+  activateMode(n,procedure)
+  after?.()
+ }
+ if(delivery)delivery.mode(n,procedure,enter)
+ else enter()
+}
+function activateMode(n,procedure){
  if(document.body.classList.contains('focused'))$('focusView').click()
  simulator?.stop()
  prepareMode(n,procedure)
@@ -608,8 +617,7 @@ document.addEventListener('click',e=>{
  const d=btn.dataset,id=btn.id
  if(d.mode!==undefined)setMode(+d.mode)
  else if(d.proc!==undefined){
-  setMode(2,+d.proc)
-  if(mobile())$('right').classList.add('open')
+  setMode(2,+d.proc,()=>{if(mobile())$('right').classList.add('open')})
  }
  else if(d.chin){
   playing=false
@@ -620,8 +628,8 @@ document.addEventListener('click',e=>{
   if(step===3)orient(['short','long'].includes(chinMove)?0:1)
  }
  else if(id==='chinPreview'){
-  setMode(4)
-  simulator.chin(chinMove)
+  const direction=chinMove
+  setMode(4,0,()=>simulator.chin(direction))
  }
  else if(id==='chinGhost'){
   showReference=!showReference
@@ -715,7 +723,7 @@ document.addEventListener('click',e=>{
  else if(id==='help')modal(guide)
  else if(id==='guideLesson'){$('reading').close();showLesson()}
  else if(id==='sources'||id==='guideSources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/25/genioplasty_chin_surgery" target="_blank">英国口腔颌面外科医师协会 · 颏成形术 ↗</a><a href="https://my.clevelandclinic.org/health/treatments/24041-sliding-genioplasty" target="_blank">克利夫兰诊所 · 滑动式颏成形术 ↗</a>')
- else if(id==='close')document.querySelector('dialog').close()
+ else if(id==='close')$('reading').close()
  else if(id==='openPhotos'){photoSimulator.open()}
  else if(id==='full'){
   const action=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
@@ -930,7 +938,8 @@ function captureView(){
   simulation:mode===4?simulator.capture():null}
 }
 function restoreView(state){
- setMode(state.mode,state.proc)
+ // A saved view only refers to models already resident in this tab.
+ activateMode(state.mode,state.proc)
  ;({step,selected,individual,isolated,xray,labels,spread,back,movement,cutLevel,chinMove,
   graft,showReference,showHardware,showBrackets,showProfile,locatePremolars}=state)
  visible=new Set(state.visible)
@@ -972,7 +981,7 @@ function rotate(key){
 }
 createTools({canvas,parts:parts.flatMap(({userData:{key,id}})=>
  key==='nerve'?[]:[{key,id,title:partTitle(key,id)}]),
- locate,setMode,scenarios,openScenario:i=>{setMode(4);simulator.select(i)},
+ locate,setMode,scenarios,openScenario:i=>setMode(4,0,()=>simulator.select(i)),
  openPhotos:()=>photoSimulator.open(),capture:captureView,restore:restoreView,
  title:viewTitle,dimensions,closePanels,zoom,rotate})
 

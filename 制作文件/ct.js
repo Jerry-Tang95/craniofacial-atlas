@@ -1,5 +1,6 @@
 
 import {localFiles} from './ct-io.js'
+import {delivery} from './assets.mjs'
 import {createScene} from './ct-scene.js'
 import {chinAmounts} from './ct-cut.js'
 
@@ -133,7 +134,8 @@ export function createCT(rendering){
   lock(false)
   status('请选择一个完整的影像序列')
  }
- $('ctOpen').onclick=()=>{reset();dialog.showModal()}
+ function openImporter(){reset();dialog.showModal()}
+ $('ctOpen').onclick=()=>delivery?delivery.ct(openImporter):openImporter()
  $('ctReset').onclick=reset
  $('ctReplace').onclick=()=>{
   stop()

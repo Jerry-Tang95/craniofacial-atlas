@@ -3,7 +3,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test atlas.test.mjs",
+    "build:site": "node web/build.mjs",
+    "test": "node --test atlas.test.mjs web/codec.test.mjs",
     "test:ui": "python workspacecheck.py"
   },
   "dependencies": {

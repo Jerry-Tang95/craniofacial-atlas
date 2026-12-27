@@ -4,7 +4,7 @@
 
 面向公众的中文互动教学网页。可以旋转和拆解参考头颅，透视神经走行，逐步观察截骨、骨段移动与固定。也可以导入自己的头颅或颌面 CT，在同一个三维头模上连续调整四个部位，对比术前与术后示意。
 
-[本次优化与验证记录](./优化与验证.md)列出了测试设备、前后对照结果和仍需注意的限制。本地修改须在发布后才会出现在在线页面。
+[离线版优化与验证记录](./优化与验证.md)列出了测试设备、前后对照结果和仍需注意的限制。本地修改须在发布后才会出现在在线页面。
 
 | 想了解什么 | 从哪里开始 |
 | --- | --- |
@@ -19,7 +19,11 @@
 
 ## 在线与离线使用
 
-使用支持 WebGL 2 的浏览器打开在线页面。离线使用时，将[根目录的颌面图谱.html](./颌面图谱.html)通过 GitHub 的下载按钮保存到本机，双击打开。模型、纹理和程序都打包在这个文件中，无需安装依赖或启动服务器。
+**在线使用**　用支持 WebGL 2 的浏览器打开站点。首页先载入完整的解剖模型和骨面纹理。首次打开某项手术、外观模拟或 CT 时再取用对应的资源。等待时可先读文字讲义，切换功能时也可取消下载或重试。
+
+在允许网站存储的浏览器里，已用过的公开资源会留在本机，普通重开通常可以直接使用。后台检查是否有新版本，更新完成后下次打开生效，不会强制刷新当前演示。网站缓存只包含应用程序和公开教学资源，导入的 CT、照片和收藏视图不会写入其中。无痕窗口关闭、清理网站数据、存储空间不足或浏览器限制都可能导致重新下载。
+
+**完整离线使用**　需要在无网络环境里用到全部功能时，将[根目录的颌面图谱.html](./颌面图谱.html)通过 GitHub 的下载按钮保存到本机，双击打开。模型、纹理和程序都打包在这个文件中，无需安装依赖或启动服务器。
 
 如果打开后看不到模型，先检查浏览器是否启用了硬件加速，再用最新版 Chrome 或 Edge 打开。下载时请保留 `.html` 后缀。无法启动 WebGL 2 时可继续使用文字讲义。完全禁用 JavaScript 仍可阅读正文。
 
@@ -180,6 +184,7 @@ Get-FileHash -LiteralPath '颌面图谱.html','../颌面图谱.html'
 | `simulator.js`、`photos.js` | 三维外观对比、局部擦除和照片轮廓调整 |
 | `prepare.py`、`anchors.py`、`texture.py` | 骨段、截骨面、固定点、纹理和阴影生成 |
 | `geometry.json`、`texture.bin`、`build.mjs`、`pack.mjs`、`assets.mjs` | 模型与纹理、无损分块压缩、构建校验和浏览器解码 |
+| `web/` | 从已验收的离线页生成在线资源、无损预测与还原、按需加载、浏览器缓存及版本更新 |
 
 只修改界面或讲解时，直接运行 `node build.mjs`。若修改原始网格、截骨面或固定点生成逻辑，按[项目协作指南](./AGENTS.md)依次运行 `python prepare.py`、`python texture.py` 和 `node build.mjs`。纹理脚本会追加阴影数据，需使用新生成的几何文件。
 
@@ -221,7 +226,23 @@ CT 导入、换片、累计调整和窄屏对比的验收步骤见 [CT 专项指
 
 ### GitHub Pages
 
-[发布工作流](./.github/workflows/pages.yml)将根目录的 `颌面图谱.html` 作为 `index.html` 发布。推送到 `main` 时，交付页或工作流文件发生变化会触发部署。也可在 GitHub Actions 手动运行。只更新 README 时，仓库首页会更新，网站无需重新部署。
+[发布工作流](./.github/workflows/pages.yml)使用 Node.js 24，把验收过的根目录 HTML 分成首页、缓存脚本和内容寻址的数据包。应用主体、CT 解码程序和模型数据都取自交付文件。推送到 `main` 时，交付页、在线构建代码、解包代码、依赖清单或工作流的修改会触发部署。只发布 `制作文件/site/` 的内容。
+
+在 `制作文件/` 中可按以下方式复测。预览构建使用 `node web/build.mjs site --preview`，它读取制作目录的 HTML。正式构建默认读取根目录交付页。
+
+```powershell
+npm test
+npm run build:site
+python cachecheck.py
+$url = 'https://jerry-tang95.github.io/craniofacial-atlas/'
+python speedcheck.py $url --repeat 3 --disk --offline --require-cache
+python comparecheck.py --before '../颌面图谱.html' --site $url --repeat 1 --gpu
+python workspacecheck.py --site $url --gpu
+```
+
+`cachecheck.py` 通过临时本机 HTTP 服务检查缓存恢复、异常下载、取消、断网和跨版本更新。`speedcheck.py` 使用全新 Chrome 配置，记录首次三维绘制提交及页面资源实际传输字节。去掉 `--disk` 可测临时环境。浏览器自身对小型缓存脚本的后台版本检查另计。`comparecheck.py`、`workspacecheck.py` 和 `ctcheck.py` 的 `--site` 参数用于功能核验，只放行测试站点白名单内的 GET 请求。这些脚本会影响 HTTP 缓存，测速单独进行。
+
+具体设计、传输预算及异常处理见[在线加载说明](./制作文件/web/README.md)。
 
 ## 模型来源与授权
 
