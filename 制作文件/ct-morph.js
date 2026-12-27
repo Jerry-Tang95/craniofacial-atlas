@@ -7,6 +7,8 @@ const bell=t=>Math.exp(-t*t)
 // All coordinates are from this volume, in millimetres. These are visual
 // contour controls, not osteotomies or estimates of a treatment response.
 export function addDisplacement(result,vertices,frame,settings,skin,amount,mask){
+ // On the bone layer chin movement is driven entirely by cutDisplay.
+ if(!amount||(!skin&&settings.mode==='chin'))return
  const {x:mid,z:base,width,depth,front,angleBack,face,chin,division}=frame
  const {mode,lateral=0,arc=0,upper=0,lower=0,forward=0,length=0}=settings
  const scale=skin ? .76 : 1

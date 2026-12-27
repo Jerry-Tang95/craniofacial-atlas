@@ -1,3 +1,5 @@
+import {renderCanvas,present} from './surface.js'
+import {savePNG} from './capture.js'
 import * as T from 'three'
 const $=id=>document.getElementById(id)
 const views=['正面','左侧','右侧']
@@ -21,11 +23,22 @@ function makePhoto(image,index){
  return {canvas,dir,points:defaults(index,dir)}
 }
 async function decode(file){
- const image=await createImageBitmap(file)
+ if(file.type&&!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('不支持此图片格式')
+ let image,url
  try{
+  if(window.createImageBitmap)image=await createImageBitmap(file)
+  else{
+   image=new Image()
+   url=URL.createObjectURL(file)
+   image.src=url
+   await image.decode()
+  }
   if(image.width<32||image.height<32)throw Error('照片尺寸太小')
   return makePhoto(image,0).canvas
- }finally{image.close()}
+ }finally{
+  image?.close?.()
+  if(url)URL.revokeObjectURL(url)
+ }
 }
 function split(canvas){
  if(canvas.width<canvas.height*1.15)throw Error('请使用横向排列的三视图')
@@ -39,7 +52,8 @@ function split(canvas){
  })
 }
 function createWarp(){
- const renderer=new T.WebGLRenderer({canvas:$('alteredPhoto'),alpha:true,preserveDrawingBuffer:true})
+ const canvas=$('alteredPhoto'),buffer=renderCanvas(canvas)
+ const renderer=new T.WebGLRenderer({canvas:buffer,alpha:true,preserveDrawingBuffer:true})
  const scene=new T.Scene()
  const camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
  camera.position.z=1
@@ -121,6 +135,7 @@ function createWarp(){
   uniforms.photo.value=null
   active=null
   renderer.clear()
+  if(buffer!==canvas)canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height)
  }
  return {clear,draw(item,index,levels){
   if(active!==item){
@@ -138,6 +153,7 @@ function createWarp(){
   uniforms.chinPower.value.set(levels[4]/100,levels[5]/100)
   item.points.forEach((pt,i)=>uniforms.points.value[i].fromArray(pt))
   renderer.render(scene,camera)
+  present(canvas,buffer)
  }}
 }
 export function createPhotoSimulator(){
@@ -148,6 +164,54 @@ export function createPhotoSimulator(){
  let photos=[null,null,null],index=0,slot=0,align=false,peek=false,warp,request=0
  const levels=controls.map(()=>0)
  const notify=text=>$('photoNotice').textContent=text
+ const past=[],future=[]
+ let sliding=null
+ // Share the original canvases. Only numeric settings, order and points
+ // are copied, and both stacks are discarded whenever images change.
+ function snapshot(){
+  return {levels:[...levels],index,photos:photos.map(item=>item&&{
+   ...item,points:item.points.map(point=>[...point])
+  })}
+ }
+ function buttons(){
+  $('photoUndo').disabled=!past.length
+  $('photoRedo').disabled=!future.length
+  $('photoAll').disabled=!photos.every(Boolean)
+ }
+ function resetHistory(){
+  past.length=future.length=0
+  sliding=null
+ }
+ function record(){
+  past.push(snapshot())
+  if(past.length>40)past.shift()
+  future.length=0
+  buttons()
+ }
+ function restore(from,to){
+  if(!from.length)return
+  sliding=null
+  to.push(snapshot())
+  const saved=from.pop()
+  photos=saved.photos
+  index=saved.index
+  levels.splice(0,levels.length,...saved.levels)
+  peek=false
+  display()
+  notify(from===past?'已撤销':'已重做')
+ }
+ $('photoUndo').onclick=()=>restore(past,future)
+ $('photoRedo').onclick=()=>restore(future,past)
+ // The last Undo or Redo click disables that button and can move focus
+ // to the document body. Keep shortcuts scoped to the open photo dialog.
+ document.addEventListener('keydown',e=>{
+  if(!dialog.open||e.defaultPrevented||e.isComposing||!(e.ctrlKey||e.metaKey)||e.altKey)return
+  const key=e.key.toLowerCase()
+  if(key!=='z'&&key!=='y')return
+  e.preventDefault()
+  if(key==='y'||e.shiftKey)restore(future,past)
+  else restore(past,future)
+ })
  $('photoRanges').innerHTML=controls.map((name,i)=>'<label><span>'+name+'</span><output>0</output><input type="range" aria-label="'+name+'" data-level="'+i+'" min="-100" max="100" value="0"></label>').join('')
  function refreshControls(){
   $('photoRanges').querySelectorAll('input').forEach((el,i)=>{
@@ -172,6 +236,14 @@ export function createPhotoSimulator(){
   }
  }
  new ResizeObserver(resize).observe($('photoPair'))
+ renderCanvas(after).addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  notify('图形显示中断，正在等待浏览器恢复。')
+ })
+ renderCanvas(after).addEventListener('webglcontextrestored',()=>{
+  // Three.js reinitializes the context in its own event handler.
+  requestAnimationFrame(()=>{if(dialog.open)render();notify('图形显示已恢复。')})
+ })
  function markers(){
   const area=$('markers')
   area.replaceChildren()
@@ -183,9 +255,23 @@ export function createPhotoSimulator(){
    dot.textContent=regions[i]
    dot.style.left=x*100+'%'
    dot.style.top=y*100+'%'
-   dot.onpointerdown=e=>dot.setPointerCapture(e.pointerId)
+   let moved=false
+   dot.onpointerdown=e=>{moved=false;dot.setPointerCapture(e.pointerId)}
+   dot.onkeydown=e=>{
+    const offset={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+    if(!offset)return
+    e.preventDefault()
+    if(!e.repeat)record()
+    const p=item.points[i]
+    p[0]=clamp(p[0]+offset[0]*(e.shiftKey?.02:.005),.04,.96)
+    p[1]=clamp(p[1]+offset[1]*(e.shiftKey?.02:.005),.04,.96)
+    dot.style.left=p[0]*100+'%'
+    dot.style.top=p[1]*100+'%'
+    render()
+   }
    dot.onpointermove=e=>{
     if(!dot.hasPointerCapture(e.pointerId))return
+    if(!moved){record();moved=true}
     const rect=before.getBoundingClientRect()
     const p=item.points[i]
     p[0]=clamp((e.clientX-rect.left)/rect.width,.04,.96)
@@ -206,6 +292,7 @@ export function createPhotoSimulator(){
   $('flipProfile').hidden=index===0
   $('photoControls').querySelectorAll('input,button').forEach(el=>el.disabled=!item)
   $('forgetPhotos').disabled=!photos.some(Boolean)
+  buttons()
   $('photoTabs').innerHTML=views.map((name,i)=>'<button data-photo-view="'+i+'" '+(!photos[i]?'disabled':'')+' class="'+(i===index?'on':'')+'">'+name+'</button>').join('')
   $('photoList').replaceChildren()
   photos.forEach((photo,i)=>{
@@ -224,6 +311,7 @@ export function createPhotoSimulator(){
     swap.innerHTML=views.map((name,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+name+'</option>').join('')
     swap.onchange=()=>{
      const j=+swap.value
+     record()
      ;[photos[i],photos[j]]=[photos[j],photos[i]]
      for(const k of [i,j])if(photos[k]){
       photos[k].dir=k===1?-1:1
@@ -276,11 +364,12 @@ export function createPhotoSimulator(){
     photos[dest]=makePhoto(source,dest)
     index=dest
    }
+   resetHistory()
    align=true
    display()
    notify('请将标记拖到对应位置。侧面朝向相反时，可切换朝向。')
-  }catch(e){notify('无法读取照片，请检查文件格式和排列方式。')}
-  finally{input.value=''}
+  }catch(e){if(current===request)notify('无法读取照片，请检查文件格式和排列方式。')}
+  finally{if(current===request)input.value=''}
  }
  $('photoTabs').onclick=e=>{
   const btn=e.target.closest('button')
@@ -290,12 +379,15 @@ export function createPhotoSimulator(){
   display()
   notify('')
  }
+ $('photoRanges').onchange=()=>sliding=null
  $('photoRanges').oninput=e=>{
+  if(sliding!==e.target){record();sliding=e.target}
   levels[+e.target.dataset.level]=+e.target.value
   refreshControls()
   render()
  }
  $('photoReset').onclick=()=>{
+  if(levels.some(Boolean))record()
   levels.fill(0)
   refreshControls()
   render()
@@ -306,6 +398,7 @@ export function createPhotoSimulator(){
   notify('')
  }
  $('flipProfile').onclick=()=>{
+  record()
   const item=photos[index]
   item.dir*=-1
   item.points.forEach(p=>p[0]=1-p[0])
@@ -313,6 +406,7 @@ export function createPhotoSimulator(){
   render()
  }
  $('resetMarkers').onclick=()=>{
+  record()
   const item=photos[index]
   item.points=defaults(index,item.dir)
   markers()
@@ -329,6 +423,7 @@ export function createPhotoSimulator(){
  compare.onkeyup=compare.onblur=()=>{peek=false;render()}
  $('forgetPhotos').onclick=()=>{
   request++
+  resetHistory()
   photos.fill(null)
   levels.fill(0)
   index=0
@@ -353,11 +448,38 @@ export function createPhotoSimulator(){
   ctx.fillText('术后示意',w+12,31)
   ctx.font='16px Microsoft YaHei,sans-serif'
   ctx.fillText('照片轮廓形变示意 · 不代表实际手术结果',12,h+71)
-  const a=document.createElement('a')
-  a.download='轮廓对比-'+views[index]+'.png'
-  a.href=out.toDataURL('image/png')
-  a.click()
+  savePNG(out,'轮廓对比-'+views[index],notify)
  }
+ $('photoAll').onclick=()=>{
+  if(!photos.every(Boolean))return
+  const out=document.createElement('canvas')
+  const w=Math.max(400,Math.min(1280,Math.max(...photos.map(p=>p.canvas.width))))
+  const h=Math.min(1280,Math.max(...photos.map(p=>p.canvas.height)))
+  out.width=w*2+48
+  out.height=3*(h+46)+54
+  const ctx=out.getContext('2d')
+  ctx.fillStyle='#142231'
+  ctx.fillRect(0,0,out.width,out.height)
+  ctx.font='bold 20px "Microsoft YaHei",sans-serif'
+  try{
+   photos.forEach((item,i)=>{
+    const y=i*(h+46)
+    const scale=Math.min(w/item.canvas.width,h/item.canvas.height)
+    const width=item.canvas.width*scale,height=item.canvas.height*scale
+    warp.draw(item,i,levels)
+    for(const [side,source] of [item.canvas,after].entries()){
+     const x=16+side*(w+16)
+     ctx.fillStyle=side?'#62e6ce':'#eff5f9'
+     ctx.fillText(views[i]+(side?' · 术后示意':' · 术前'),x,y+31)
+     ctx.drawImage(source,x+(w-width)/2,y+46+(h-height)/2,width,height)
+    }
+   })
+   ctx.font='16px "Microsoft YaHei",sans-serif'
+   ctx.fillText('颌面图谱 · 照片轮廓形变示意 · 不代表实际手术结果',16,out.height-19)
+   savePNG(out,'轮廓对比-三视图',notify)
+  }finally{render()}
+ }
+ dialog.onclose=()=>{peek=false;sliding=null}
  $('photoExit').onclick=()=>dialog.close()
  return {open(){
   if(!warp)warp=createWarp()

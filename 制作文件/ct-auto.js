@@ -10,7 +10,8 @@ export function faceFrame(grid,labels){
  }
  const peak=Math.max(...occupied)
  const bottom=occupied.findIndex(n=>n>peak*.015)
- const top=occupied.findLastIndex(n=>n>peak*.015)
+ let top=occupied.length-1
+ while(top>=0&&occupied[top]<=peak*.015)top--
  const height=(top-bottom)*step
  if(bottom<0||height<105||height>320)return null
  function quantile(hist,axis,q){

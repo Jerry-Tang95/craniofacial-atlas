@@ -1,0 +1,44 @@
+#lesson{display:none;color:#dce8f0;text-align:left;overflow:auto;min-height:0;outline:none}
+.inLesson> :not(#lesson){display:none!important}
+.inLesson #lesson{display:block;flex:1}
+#lessonActions{background:#101d2a;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--border);padding:10px max(12px,env(safe-area-inset-right))}
+.lessonRow,.lessonText{width:min(760px,100%);margin:0 auto}
+.lessonRow{display:flex;align-items:center;gap:10px}
+.lessonRow+.lessonRow{margin-top:10px}
+.lessonRow h1{font-size:17px;color:var(--mint);margin:0 auto 0 0;line-height:1.45}
+.lessonRow button,.lessonRow input,.lessonRow select{min-height:38px;padding:6px 12px;border-radius:8px;border:1px solid var(--border);color:#e6f2fa;background:#1c2e3d;font:inherit}
+.lessonRow button:hover{background:#294457}
+.lessonRow input{flex:1;min-width:0;font-size:16px}
+.lessonRow input::placeholder,#lessonCount{color:#aec4d2}
+.lessonRow #lessonBack{background:var(--mint);color:#102831}
+.lessonText{padding:12px 18px 48px}
+.lessonText h2{color:var(--mint);margin:26px 0 0;font-size:21px}
+.lessonText section{padding:20px 0;border-bottom:1px solid var(--border)}
+.lessonText h3{color:#fff;margin:0 0 8px;font-size:17px}
+.lessonText small{color:#a9bdce;font-weight:400}
+.lessonText p,.lessonText li{font-size:15px;line-height:1.85;margin:6px 0;color:inherit}
+.lessonText ol{padding-left:24px}
+.lessonText .caution,#lessonReason{padding:12px 16px;color:#ffe0b1;background:#412f22;border-radius:8px}
+@media(max-width:420px){.lessonRow{gap:6px}.lessonRow h1{font-size:15px}.lessonRow button,.lessonRow select{padding-inline:8px}.lessonRow #lessonCount{font-size:12px}}
+@media print{
+ @page{
+  margin:15mm 16mm 18mm;
+  @bottom-left{content:"颌面图谱    /    教学示意";font:9pt "Microsoft YaHei","PingFang SC",sans-serif;color:#48616d}
+  @bottom-right{content:counter(page) "   /   " counter(pages);font:9pt Manrope,sans-serif;color:#48616d}
+ }
+ body.inLesson{display:block;height:auto;overflow:visible;background:white}
+ .inLesson #lesson{display:block;height:auto;overflow:visible}
+ #lesson *{color:black!important;box-shadow:none!important;background:none!important}
+ #lessonActions{position:static;padding:0 0 8pt;border:0}
+ #lesson h1{font-size:18pt}
+ #lesson h2{font-size:14pt;margin:14pt 0 0;padding:0 0 5pt;border-bottom:1.2pt solid #2c6969;color:#174f50!important}
+ #lesson h3{font-size:12.5pt}
+ #lesson h3 small{margin-left:3pt;font-size:10pt;color:#465a65!important}
+ #lesson .caution{border-radius:0;border-left:2pt solid #657781;margin-top:9pt;padding:2pt 8pt}
+ #lesson .lessonText>p:last-child{font-size:9pt;color:#465a65!important;break-before:avoid}
+ #lessonActions button,#lessonActions .lessonRow+.lessonRow,#lessonReason{display:none}
+ #lesson .lessonText,#lesson .lessonRow{width:100%;padding:0}
+ #lesson .lessonText section{border-color:#bbb;break-inside:avoid;padding:10pt 0}
+ #lesson h2,#lesson h3{break-after:avoid}
+ #lesson .lessonText li,#lesson .lessonText p{font-size:10.5pt;line-height:1.65;text-wrap:pretty}
+}

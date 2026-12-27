@@ -1,15 +1,17 @@
 
+import {remoteFiles} from './ct-io.js'
 import {indexFiles,decodeSeries} from './ct-dicom.js'
 import {gridFor,boneLabels,skinLabels,surface} from './ct-volume.js'
 import {faceFrame} from './ct-auto.js'
 
-let series,grid,volume
+let series,grid,volume,source
 const progress=text=>postMessage({type:'progress',text})
 self.onmessage=async ({data})=>{
  const {type,id}=data
  try{
   if(type==='index'){
-   const result=await indexFiles(data.files,progress)
+   source=data.port
+   const result=await indexFiles(remoteFiles(source,data.sizes),progress)
    series=result.series
    const options=series.map(({frames,info,error},i)=>{
     const f=frames[0]
@@ -18,6 +20,8 @@ self.onmessage=async ({data})=>{
    postMessage({id,options,skipped:result.skipped})
   }else if(type==='decode'){
    volume=await decodeSeries(series[data.index],progress)
+   source.close()
+   series=source=null // Release per-frame metadata and stop reading after decoding.
    grid=null
    const {size,sourceSize,spacing,factor,hu,low,high,loss}=volume
    postMessage({id,volume:{size,sourceSize,spacing,factor,hu,low,high,loss}})

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {updateNormals} from './mesh-math.js'
 
 // A display-only contour. Measure the lower profile on each side of
 // the imported surface, in its original coordinates, before any edits.
@@ -65,7 +66,20 @@ export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
   distance[i]=Math.min(angle,center)
   owners[i]=center<angle?2:vertices[3*i]>0?1:0
  }
- const edges=new Map(),crossings=[],kept=[],pieces=[[],[],[]],links=new Map()
+ const edges=new Map(),crossings=[],pieces=[[],[],[]],links=new Map()
+ // Almost all triangles survive a local cut. Avoid repeatedly growing
+ // a boxed JS array that contains a copy of the entire face index.
+ let kept=new Uint32Array(faces.length+3072),used=0
+ function keep(a,b,c){
+  if(used+3>kept.length){
+   const larger=new Uint32Array(kept.length+Math.max(3072,Math.ceil(kept.length/8)))
+   larger.set(kept)
+   kept=larger
+  }
+  kept[used++]=a
+  kept[used++]=b
+  kept[used++]=c
+ }
  function crossing(a,b){
   const key=Math.min(a,b)*scores.length+Math.max(a,b)
   let id=edges.get(key)
@@ -80,7 +94,7 @@ export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
  for(let i=0;i<faces.length;i+=3){
   const a=faces[i],b=faces[i+1],c=faces[i+2]
   const count=(distance[a]<0)+(distance[b]<0)+(distance[c]<0)
-  if(!count){kept.push(a,b,c);continue}
+  if(!count){keep(a,b,c);continue}
   const piece=pieces[owners[distance[a]<0?a:distance[b]<0?b:c]]
   if(count===3){piece.push(a,b,c);continue}
   const outside=[],inside=[],border=[]
@@ -95,7 +109,7 @@ export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
    else outside.push(v)
    prev=v
   }
-  for(let j=2;j<outside.length;j++)kept.push(outside[0],outside[j-1],outside[j])
+  for(let j=2;j<outside.length;j++)keep(outside[0],outside[j-1],outside[j])
   for(let j=2;j<inside.length;j++)piece.push(inside[0],inside[j-1],inside[j])
   if(!links.has(border[0]))links.set(border[0],[])
   links.get(border[0]).push(border[1])
@@ -122,7 +136,7 @@ export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
   const cap=caps[crossings[first-scores.length][3]]
   for(const tri of T.ShapeUtils.triangulateShape(points,[]))cap.push(...tri.map(i=>loop[i]))
  }
- return {positions,crossings,kept,pieces,caps,rim}
+ return {positions,crossings,kept:kept.subarray(0,used),pieces,caps,rim}
 }
 
 function interpolate(array,crossings){
@@ -132,9 +146,8 @@ function interpolate(array,crossings){
  }
 }
 
-export function cutDisplay(after,frame,material){
+export function cutDisplay(after,frame,material,base){
  const original=after.geometry
- const base=original.attributes.position.array.slice()
  const profile=angleProfile(base,frame)
  const chin=chinProfile(base,frame)
  const capMaterial=new T.MeshStandardMaterial({color:0xc78358,side:T.DoubleSide,roughness:.85})
@@ -148,9 +161,12 @@ export function cutDisplay(after,frame,material){
  const group=new T.Group()
  after.add(group)
  let shape,depth=0,mask,mesh,blocks,trace,chinMask,chinHeight=0,shorten,lower
+ const caps=[]
  function clear(){
   group.traverse(object=>object.geometry?.dispose())
   group.clear()
+  caps.length=0
+  blocks=trace=mesh=null
   original.setDrawRange(0,Infinity)
   shape=null
   lower=null
@@ -170,9 +186,19 @@ export function cutDisplay(after,frame,material){
   const normal=new T.BufferAttribute(new Float32Array(shape.positions.length),3)
   function add(indices,mat,lines=false,source=pos){
    const geometry=new T.BufferGeometry()
-   geometry.setAttribute('position',source)
-   if(mat===material&&source===pos)geometry.setAttribute('normal',normal)
-   geometry.setIndex(indices)
+   if(mat===capMaterial||lines){
+    // Caps and the rim only reference edge crossings appended after all
+    // original vertices. Share that suffix without allocating full-size
+    // normals and GPU buffers for each small lid.
+    const offset=base.length/3
+    geometry.setAttribute('position',new T.BufferAttribute(source.array.subarray(base.length),3))
+    geometry.setIndex(indices.map(i=>i-offset))
+    caps.push(geometry)
+   }else{
+    geometry.setAttribute('position',source)
+    if(source===pos)geometry.setAttribute('normal',normal)
+    geometry.setIndex(ArrayBuffer.isView(indices)?new T.BufferAttribute(indices,1):indices)
+   }
    const object=lines?new T.LineSegments(geometry,mat):new T.Mesh(geometry,mat)
    object.frustumCulled=false
    group.add(object)
@@ -210,6 +236,10 @@ export function cutDisplay(after,frame,material){
    interpolate(position.array,shape.crossings)
    interpolate(normal.array,shape.crossings)
    position.needsUpdate=normal.needsUpdate=true
+   // The renderer skips frustum culling for these pieces, but raycasting
+   // still uses bounding spheres. Drop stale bounds when the base moves.
+   mesh.geometry.boundingSphere=null
+   for(const block of blocks)block.geometry.boundingSphere=null
    if(chinHeight&&(lower||chinMask)){
     const moving=lower||shape
     const attr=blocks[2].geometry.attributes.position
@@ -224,10 +254,13 @@ export function cutDisplay(after,frame,material){
      interpolate(points,moving.crossings)
     }
     attr.needsUpdate=true
-    blocks[2].geometry.computeVertexNormals()
+    updateNormals(blocks[2].geometry)
    }
-   for(const item of group.children)if(item.material===capMaterial)item.geometry.computeVertexNormals()
-   for(const block of blocks.slice(0,2))block.children[0].geometry.computeVertexNormals()
+   for(const geometry of caps){
+    geometry.attributes.position.needsUpdate=true
+    geometry.boundingSphere=null
+    if(geometry!==trace.geometry)updateNormals(geometry)
+   }
    this.animate(stage,active,forward,length)
   },
   animate(stage,active,forward,length){
@@ -243,6 +276,16 @@ export function cutDisplay(after,frame,material){
     }
    }
    trace.visible=true
+  },
+  touchesChin(point,radius,positions){
+   if(!shape||!chinHeight)return false
+   for(let i=0;i<chin.length;i++){
+    if(chin[i]>chinHeight)continue
+    const j=i*3
+    const x=positions[j]-point.x,y=positions[j+1]-point.y,z=positions[j+2]-point.z
+    if(x*x+y*y+z*z<radius*radius)return true
+   }
+   return false
   },
   invalidate(){depth=-1},
   dispose(){clear();capMaterial.dispose();traceMaterial.dispose()}

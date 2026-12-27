@@ -1,23 +1,35 @@
+import {renderCanvas,present} from './surface.js'
+import {showLesson} from './reader.js'
+import {createTools,notify} from './tools.js'
+import {
+ createReference,material,upperIds,cheekIds,skinIds,
+ mentalExit,infraExit,mandibularEntry
+} from './reference.js'
+import {createFrames} from './frames.js'
+import {labelPool} from './picking.js'
 import {buildPlates} from './fixation.js'
-import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,segmentInfo,createProfile,createBrackets,blendChin} from './orthognathic.js'
+import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,createProfile,createBrackets,blendChin} from './orthognathic.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {N8AOPass} from 'n8ao'
-import {createIcons,Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,MousePointer2,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft} from 'lucide'
+import {createIcons,Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,Search,Bookmark,Camera,PanelLeftClose,Minus,Plus,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft} from 'lucide'
 import {layers,details,procedures} from './content.js'
-import {createSimulator} from './simulator.js'
+import {createSimulator,scenarios} from './simulator.js'
 import {createPhotoSimulator} from './photos.js'
 import {createCT} from './ct.js'
 const $=id=>document.getElementById(id), all=s=>document.querySelectorAll(s)
 const icon=name=>'<i data-lucide="'+name+'"></i>'
-const icons=()=>createIcons({icons:{Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,MousePointer2,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft}})
+function icons(){
+ createIcons({icons:{Layers,ScanLine,Tags,Box,ScanFace,ArrowLeft,ArrowRight,ArrowDown,Rotate3d,RefreshCcw,BookOpen,Info,ArrowUpRight,X,Search,Bookmark,Camera,PanelLeftClose,Minus,Plus,Maximize,CircleHelp,Eye,EyeOff,Focus,ChevronRight,Lightbulb,Play,Pause,Move3d,Activity,ChevronsUpDown,TriangleAlert,Minimize,ChevronLeft}})
+ // Lucide preserves the source attribute, which would replace every existing SVG again.
+ for(const svg of all('svg[data-lucide]'))svg.removeAttribute('data-lucide')
+}
 const vec=(...p)=>new T.Vector3(...p)
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,1,1800)
 const canvas=$('view')
-let renderer
-try{renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true})}
-catch(e){$('hint').textContent='浏览器无法启动 WebGL 2，请在支持硬件加速的浏览器中打开。';throw e}
+const buffer=renderCanvas(canvas)
+const renderer=new T.WebGLRenderer({canvas:buffer,alpha:true,antialias:true,preserveDrawingBuffer:true})
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.65))
 renderer.setClearColor(0,0)
 function boneLighting(renderer,scene,camera){
@@ -44,145 +56,22 @@ orbit.zoomSpeed=.8
 orbit.panSpeed=.65
 orbit.target.set(0,105,0)
 camera.position.set(490,150,635)
-const {data:models,anchors,texture}=JSON.parse($('data').textContent)
-$('data').remove()
-function unpack(b64,Type){
- const raw=atob(b64),bytes=new Uint8Array(raw.length)
- for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
- return new Type(bytes.buffer)
-}
-const boneMap=new T.Data3DTexture(unpack(texture,Uint8Array),96,96,96)
-boneMap.format=T.RedFormat
-boneMap.wrapS=boneMap.wrapT=boneMap.wrapR=T.RepeatWrapping
-boneMap.minFilter=T.LinearMipmapLinearFilter
-boneMap.magFilter=T.LinearFilter
-boneMap.generateMipmaps=true
-boneMap.needsUpdate=true
-const parts=[], byId={}
-function material(color,roughness=.59){
- return new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide})
-}
-function boneMaterial(color){
- const mat=material(color,.68)
- mat.onBeforeCompile=shader=>{
- shader.vertexShader='varying vec3 localPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n localPos = position;')
-  shader.uniforms.boneMap={value:boneMap}
-  shader.fragmentShader='uniform highp sampler3D boneMap; varying vec3 localPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
- float stria=texture(boneMap,localPos*vec3(.022,.015,.023)).r;
- float pores=texture(boneMap,localPos*.043).r;
- float fleck=texture(boneMap,localPos*.009).r;
- float tone=(stria-.48)*.26+(pores-.48)*.31+(fleck-.48)*.22;
- diffuseColor.rgb*=vec3(1.+tone,1.+tone*1.1,1.+tone*1.25);`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
- vec3 dpdx=dFdx(-vViewPosition),dpdy=dFdy(-vViewPosition);
- vec3 rx=cross(dpdy,normal),ry=cross(normal,dpdx);
- float det=dot(dpdx,rx);
- vec3 grad=sign(det)*(dFdx(pores)*rx+dFdy(pores)*ry);
- normal=normalize(max(abs(det),.00001)*normal-.24*grad);`)
- }
- return mat
-}
-const mat={skull:boneMaterial(0xe3cfb6),upper:boneMaterial(0xe4cbae),lower:boneMaterial(0xe8cfb5),face:boneMaterial(0xe8d2b8),teeth:material(0xfff4e2,.27),gum:material(0xc2736d,.44),nerve:material(0xffbc30,.48)}
-mat.nerve.emissive.set(0xc87505)
-mat.nerve.emissiveIntensity=.52
-const highlight=boneMaterial(0xe48a52), cap=boneMaterial(0xc99971)
-const graftMaterial=boneMaterial(0xe5b478)
-const edgeMat=new T.LineBasicMaterial({color:0xffb56a,depthTest:true,depthWrite:false,transparent:true,opacity:.95})
-function add(mesh,key,id,group){
- mesh.userData={key,id,group,end:vec()}
- parts.push(mesh)
- scene.add(mesh)
- byId[id]=mesh
- return mesh
-}
-const upperIds=['3269','3375','3273','3379','3395']
-const cheekIds=['3287','3392','3281','3386']
-const skinIds=['2810','2812','2813','2814','1289','1297','1340','1348','1317','1368']
-const groups={3200:'额骨',3274:'左顶骨',3380:'右顶骨',3309:'枕骨',3281:'左颞骨',3386:'右颞骨',3394:'蝶骨',3199:'筛骨',3265:'左泪骨',3371:'右泪骨',3287:'左颧骨',3392:'右颧骨',3272:'左鼻骨',3378:'右鼻骨',3269:'左上颌骨',3375:'右上颌骨',3273:'左腭骨',3379:'右腭骨',3395:'犁骨',3289:'下颌骨',1252:'上牙龈',1253:'下牙龈'}
-for(const [id,[positions,normals,indices,caps,lines,shade]] of Object.entries(models)){
- const base=id.replace(/^fixed/,'').replace(/[abcd]$/,'')
- const segment=segmentInfo(id)
- const num=Number(base)
- const key=skinIds.includes(id)?'skin':num<1254?'gum':num<1300?'teeth':upperIds.includes(base)?'upper':id==='3289'||!num?'lower':['3287','3392','3272','3378','3265','3371'].includes(base)?'face':'skull'
- const group=key==='teeth'||key==='gum'?([1252,1261,1262,1263,1264,1265,1266,1267,1275,1276,1277,1278,1279,1280,1281].includes(num)?'up':'down'):key==='upper'?'up':key==='lower'?'down':'base'
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.BufferAttribute(unpack(positions,Float32Array),3))
- g.setAttribute('normal',new T.BufferAttribute(unpack(normals,Float32Array),3))
- g.setIndex(new T.BufferAttribute(unpack(indices,Uint16Array),1))
- if(typeof shade==='string'){
-  const ao=unpack(shade,Uint8Array)
-  const colors=new Float32Array(ao.length*3)
-  for(let i=0;i<ao.length;i++){
-   const value=.17+.83*ao[i]/255
-   colors.set([value,value*.94+.06,value*.96+.04],i*3)
+const {
+ parts,byId,anchors,volumes,mat,highlight,cap,graftMaterial,boneMaterial,
+ groupsOrTooth,partTitle,loadSimulation,loadProcedure,loadProfile
+}=createReference(scene)
+let plates=[],profile,simulator
+function prepareMode(n,procedure){
+ if(n===4&&!simulator){
+  loadSimulation()
+  simulator=createSimulator({scene,renderer,camera,orbit,byId,skinIds,materials:mat,icons,orient,dirty:invalidate,closePanels,mobile})
+ }else if(n&&n!==4){
+  loadProcedure()
+  if((procedure===6||procedure===7)&&!profile){
+   profile=createProfile(scene,loadProfile())
   }
-  g.setAttribute('color',new T.BufferAttribute(colors,3))
- }
- g.computeBoundingBox()
- if(id.startsWith('simangle_')){
-  byId[id]=new T.Mesh(g,mat.lower)
-  continue
- }
- const layer=segment?byId[segment.source].userData:{key,group}
- const m=add(new T.Mesh(g,mat[layer.key]||mat.gum),layer.key,id,layer.group)
- if(segment)m.userData.segment=segment
- if(caps){
-  g.addGroup(0,g.index.count-caps,0)
-  g.addGroup(g.index.count-caps,caps,1)
-  const outline=new T.BufferGeometry()
-  outline.setAttribute('position',new T.BufferAttribute(unpack(lines,Float32Array),3))
-  m.add(new T.LineSegments(outline,edgeMat))
-  m.children[0].renderOrder=6
- }
- const center=g.boundingBox.getCenter(vec())
- const side=Math.sign(center.x)||1
- m.userData.separate=key==='skull'?vec(center.x*.65,Math.max(12,(center.y-98)*.8),center.z*.55):key==='face'?vec(side*35,3,36):key==='upper'?vec(side*18,-16,26):key==='lower'?vec(0,-56,6):vec(center.x*.75,group==='up'?-28:-44,group==='up'?54:42)
- if(id==='3395')m.userData.separate.x=0
-}
-// Surface landmarks on the reference mandible (3289) and maxillae (3269/3375).
-const mentalExit={1:[21.62,14.28,57.12],'-1':[-22.95,14.28,57.1]}
-const infraExit={1:[26.8,71.3,58.79],'-1':[-28.2,71.3,58.67]}
-const mandibularEntry={1:[36.82,44.6,11.7],'-1':[-38.17,44.6,11.7]}
-for(const s of [-1,1]){
- function branch(kind,r,points){
-  const curve=new T.CatmullRomCurve3(points.map(([x,y,z])=>vec(x*s,y,z)))
-  const g=new T.TubeGeometry(curve,Math.max(18,points.length*7),r,10,false)
-  const m=add(new T.Mesh(g,mat.nerve),'nerve',kind+s+'_'+parts.length,kind==='infra'?'up':'down')
-  m.userData.kind=kind
-  m.userData.rest=g.attributes.position.array.slice()
-  m.userData.separate=vec(s*24,kind==='infra'?-12:-49,18)
-  m.renderOrder=4
- }
- const entry=s*mandibularEntry[s][0]
- const [exitX,exitY,exitZ]=mentalExit[s]
- const x=s*exitX
- const split=[x-1.7,8.5,54]
- branch('nerve',1.05,[[22,105,1],[24,88,3],[31,69,10],[33,52,11],[entry,44.6,11.7],[entry+1,41,13],[37,35,17],[35,30,22],[32,23,28],[30,19,31],[28,15,35],[26,12,39],[24,10,43],[22,8.5,47],[20,7.5,51],split])
- const outlet=[x+2,15.2,59.2],lip=[x+4,17.4,62.5]
- branch('mental',.97,[split,[x-1.2,12.4,55.6],[x,exitY,exitZ],outlet,lip,[x+1,24,69]])
- branch('mental',.56,[outlet,[x+3,10,62],[24,6,67],[20,4,72]])
- branch('mental',.48,[lip,[28,20,63],[28,26,65]])
- branch('mental',.53,[lip,[22,22,69],[15,25,76],[8,26,80]])
- const canine=[14,6,61.6],lateral=[10,6,63.2],central=[5,6.3,64.6]
- branch('nerve',.6,[split,[16,6.1,58.5],canine,lateral,central,[2,6.5,65.6]])
- branch('lingual',.95,[[24,88,3],[26,69,12],[26,47,16],[25,37,20],[22,32,27],[19,27,34],[15,24,42],[11,22,50],[8,22,55]])
- branch('lingual',.47,[[15,24,42],[12,24,41],[7,26,45]])
- const ix=s*infraExit[s][0],io=[ix,71.3,infraExit[s][2]],fan=[ix,71,64]
- branch('infra',1.05,[[20,100,0],[23,94,18],[ix,83,31],[ix,80,42],[ix,78,50],[ix,76,53],[ix,73,56.5],io,fan])
- branch('infra',.62,[fan,[23,65,71],[19,59,77],[12,56,82]])
- branch('infra',.56,[fan,[32,72,66],[36,74,68]])
- branch('infra',.5,[fan,[24,79,69],[20,87,74]])
- branch('infra',.56,[fan,[21,73,70],[15,72,74]])
- const offset=s===1?0:1.35
- for(const [start,root] of [
-  [[30,19,31],[28.5,22.6,31.9]],[[26,12,39],[23.7,17.2,44.1]],
-  [[22,8.5,47],[20.9,10.6,48.8]],[split,[17.2,10.2,54.2]],
-  [canine,[11.1,5.3,58.8]],[lateral,[4.4,6.5,61.2]],[central,[1.3,6.2,60.6]]
- ]){
-  branch('nerve',.38,[start,[root[0]+offset,root[1],root[2]]])
  }
 }
-const plates=buildPlates(scene,anchors)
-const profile=createProfile(scene,byId['2810'].geometry)
 const brackets=createBrackets(scene,parts)
 const dentalHighlight=material(0xe24b3c,.48)
 const spaceHighlight=material(0xf06f3b,.65)
@@ -204,7 +93,18 @@ const anatomyLayers=()=>new Set(['skull','face','upper','lower','teeth'])
 let visible=anatomyLayers()
 const shown=key=>visible.has(key)&&(!isolated||key===isolated||key==='nerve')
 const mobile=()=>innerWidth<=960
-const closePanels=()=>all('.panel').forEach(p=>p.classList.remove('open'))
+function closePanels(){
+ for(const panel of all('.panel'))panel.classList.remove('open')
+}
+function panelState(){
+ const active=document.querySelector('.panel.open')
+ document.querySelector('main').classList.toggle('hasPanel',!!active)
+ $('showLayers').setAttribute('aria-expanded',!!active&&['left','scenes'].includes(active.id))
+ $('showInfo').setAttribute('aria-expanded',!!active&&['right','adjust'].includes(active.id))
+}
+const panelObserver=new MutationObserver(panelState)
+for(const panel of all('.panel'))panelObserver.observe(panel,{attributes:true,attributeFilter:['class']})
+panelState()
 const activeUpper=()=>proc===1||proc===3
 const activeLower=()=>proc===2||proc===3
 const newPlan=()=>proc===6||proc===7
@@ -223,19 +123,47 @@ function chinOffset(){
 }
 let showHardware=true
 let tween=null,dirty=true,animating=false,previous=0
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
+const requestFrame=createFrames(render,(elapsed,pausedAt)=>{
+ if(tween&&tween.start<=pausedAt)tween.start+=elapsed
+ if(playing&&playTime<=pausedAt)playTime+=elapsed
+ simulator?.resume(elapsed,pausedAt)
+ previous=0
+})
+function invalidate(){
+ dirty=true
+ requestFrame()
+}
+let resizePending=true
 function dimensions(){
+ resizePending=true
+ invalidate()
+}
+function resizeViewport(){
+ resizePending=false
  const w=$('stage').clientWidth,h=$('stage').clientHeight
- const left=mobile()?0:(mode===4?$('scenes'):$('left')).offsetWidth+(innerWidth>1250?24:16)
- const right=mobile()?0:(mode===4?$('adjust'):$('right')).offsetWidth+(innerWidth>1250?24:16)
- const width=w-left-right
+ const left=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('scenes'):$('left')).offsetWidth+(innerWidth>1250?24:16)
+ const right=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('adjust'):$('right')).offsetWidth+(innerWidth>1250?24:16)
+ const width=Math.max(1,w-left-right)
+ if(!h)return
  canvas.style.left=left+'px'
- renderer.setSize(width,h)
- composer.setSize(width,h)
+ const ratio=Math.min(devicePixelRatio,1.65)
+ if(renderer.getPixelRatio()!==ratio){
+  renderer.setPixelRatio(ratio)
+  composer.setPixelRatio(ratio)
+ }
+ if(canvas.style.width!==width+'px'||canvas.style.height!==h+'px'){
+  canvas.style.width=width+'px'
+  canvas.style.height=h+'px'
+  renderer.setSize(width,h,false)
+  composer.setSize(width,h)
+ }
  const aspect=width/h
- const height=mode===4?Math.max(mobile()?390:305,490/aspect):Math.max((mobile()?330:285), (mobile()?250:256)/aspect)
+ const vertical=mobile()&&aspect<.85
+ const height=mode===4?(vertical?Math.max(630,245/aspect):Math.max(305,490/aspect)):Math.max((mobile()?330:285), (mobile()?250:256)/aspect)
  camera.top=height/2;camera.bottom=-height/2;camera.left=-height*aspect/2;camera.right=height*aspect/2
  camera.updateProjectionMatrix()
- dirty=true
+ invalidate()
 }
 function orient(view=-1,focus=selected){
  const directions=[[0,.01,1],[1,.01,0],[-1,.01,0],[0,-1,.001],[.68,.05,1]]
@@ -265,6 +193,10 @@ function orient(view=-1,focus=selected){
    if(view<0)dir.set(step===1?.25:.63,.03,1).normalize()
    if(view===1||view===2)target.z=40
   }
+ }else if(isolated&&individual&&groupsOrTooth(individual)){
+  const bounds=byId[individual].geometry.boundingBox
+  target=bounds.getCenter(vec())
+  zoom=Math.min(orbit.maxZoom,184/Math.max(...bounds.getSize(vec()).toArray()))
  }else if(isolated){
   target=jaw?vec(0,40,30):focus==='upper'?vec(0,76,42):['teeth','gum'].includes(focus)?vec(0,34,50):target
   zoom=jaw?1.85:['teeth','gum','upper'].includes(focus)?2:1.1
@@ -287,8 +219,9 @@ function orient(view=-1,focus=selected){
  tween={start:performance.now(),a,b,from:orbit.target.clone(),target,zoom,oldZoom:camera.zoom}
  orbit.autoRotate=false
  $('rotate').classList.remove('on')
+ $('rotate').setAttribute('aria-pressed','false')
  all('[data-view]').forEach(el=>el.classList.toggle('on',Number(el.dataset.view)===view))
- dirty=true
+ invalidate()
 }
 function updateReference(){
  references.clear()
@@ -341,13 +274,14 @@ function followJawNerve(p,shift){
 function model(){
  updateReference()
  const demo=mode===2&&newPlan()
- profile(demo&&showProfile&&step!==4&&!xray&&!spread,proc,step>=3?movement:0)
+ profile?.(demo&&showProfile&&step!==4&&!xray&&!spread,proc,step>=3?movement:0)
  brackets(proc,demo&&step===4&&showBrackets&&shown('teeth')&&!spread)
  if(mode===4)return
  const cut=mode&&step>=2
  for(const p of parts){
   const {id,key,group,kind,separate,segment}=p.userData
   let show=shown(key)
+  if(isolated&&individual&&groupsOrTooth(individual)&&id!==individual)show=false
   const upperCut=!!(cut&&activeUpper()),lowerCut=!!(cut&&activeLower()),angleCut=!!(cut&&proc===0)
   const chinCut=!!(cut&&proc===5)
   if(id==='3289')show&&=!(lowerCut||angleCut||chinCut)
@@ -385,12 +319,12 @@ function model(){
   }
   p.visible=show
   const cutPiece= id.startsWith('angle')&&id.split('_').length===3||id.startsWith('ramus')||id.endsWith('b')||id.endsWith('d')
-  const isSelected=individual===id
+  const isSelected=individual===id&&!isolated
   let surface=isSelected||step===2&&(cutPiece||id==='chinsegment'||id==='chinshort')?highlight:mat[key]
   if(demo&&step===1&&(segment?.role==='gap'||id==='liftMark'))surface=spaceHighlight
   if(demo&&proc===7&&step===1&&locatePremolars&&premolars.has(id))surface=dentalHighlight
   if(demo&&step===2&&segment?.role==='moving'&&key!=='gum')surface=highlight
-  if(!surface){p.userData.end=vec();continue}
+  if(!surface){p.userData.end.set(0,0,0);continue}
   if(p.geometry.attributes.color&&surface===mat[key]){
    if(!p.userData.shaded){
     p.userData.shaded=surface.clone()
@@ -405,11 +339,11 @@ function model(){
   if(id==='chingraft')p.material=[graftMaterial,graftMaterial]
   if(demo&&step===1&&segment?.role==='gap')p.material=[surface,spaceHighlight]
   if(p.children.length)p.children[0].visible=step===2||demo&&step===1&&segment?.role==='gap'
-  const pos=separate.clone().multiplyScalar(spread)
+  const pos=p.userData.end.copy(separate).multiplyScalar(spread)
   if(key==='nerve'&&kind!=='infra')followJawNerve(p,mode&&step===4&&activeLower()&&!back?1.15:0)
-  if(id==='frontMove_3289'){
+  if(id==='frontMove_3289'&&demo&&proc===7){
    if(!p.userData.referenceGeometry)p.userData.referenceGeometry=p.geometry.clone()
-   blendChin(p,demo&&proc===7&&step>=3?movement:0)
+   blendChin(p,step>=3?movement:0)
   }
   if(mode&&step>=3){
    if(id.startsWith('angle')&&id.split('_').length===3)pos.add(vec(id.endsWith('-1')?-19:19,-15,-4).multiplyScalar(movement))
@@ -428,7 +362,6 @@ function model(){
    }
    if(demo&&proc===7&&(segment?.role==='moving'||frontTeeth.has(id)))pos.addScaledVector(frontSetback,movement)
   }
-  p.userData.end=pos
  }
  for(const [key,material] of Object.entries(mat)){
   setTransparency(material,key,xray&&key!=='nerve')
@@ -436,20 +369,26 @@ function model(){
  setTransparency(cap,'lower',xray)
  setTransparency(highlight,'lower',xray)
  setTransparency(graftMaterial,'lower',xray)
+ if(mode&&step===4&&proc!==0&&!plates.length)plates=buildPlates(scene,anchors)
  for(const p of plates){
   const {up,cheek,chin,direction,plan}=p.userData
   const active=plan?proc===plan:chin?proc===5&&chin===chinMove:cheek?proc===4:up?activeUpper():activeLower()&&direction===(back?-1:1)
   p.visible=!!(mode&&step===4&&showHardware&&active&&shown(cheek?'face':up?'upper':'lower')&&(!p.userData.buttress||shown('face')))
  }
  animating=true
- dirty=true
+ invalidate()
 }
 function sync(){
- all('[data-mode]').forEach(el=>el.classList.toggle('on',+el.dataset.mode===mode))
+ all('#nav [data-mode]').forEach(el=>{
+  el.classList.toggle('on',+el.dataset.mode===mode)
+  el.setAttribute('aria-pressed',+el.dataset.mode===mode)
+ })
  if(mode===4)return
  $('layers').innerHTML=layers.map(([title,sub,key,color])=>'<div class="layer '+(details[selected]&&layerOf(selected)===key?'active ':'')+(shown(key)?'':'hidden')+'"><button class="pick" data-pick="'+key+'"><span class="dot" style="background:'+color+'"></span>'+title+'</button><button data-eye="'+key+'" class="eye" title="'+(shown(key)?'隐藏':'显示')+title+'">'+icon(shown(key)?'eye':'eye-off')+'</button></div>').join('')
  $('xray').classList.toggle('on',xray)
  $('labels').classList.toggle('on',labels)
+ $('xray').setAttribute('aria-pressed',xray)
+ $('labels').setAttribute('aria-pressed',labels)
  $('spread').value=spread*100
  $('spread').style.setProperty('--p',spread*100+'%')
  $('pct').textContent=Math.round(spread*100)+'%'
@@ -471,16 +410,12 @@ function procedureTabs(){
 }
 function info(){
  if(!mode){
-  const [title,en,text,note]=details[selected]
-  let name=groups[individual]||title
-  if(individual&&selected==='teeth'){
-   const i=+individual
-   name=(i<1268?'左':'右')+(byId[individual].userData.group==='up'?'上':'下')+['第一磨牙','第一前磨牙','第二磨牙','第二前磨牙','中切牙','侧切牙','尖牙'][i===1275?2:i===1276?0:i===1277?1:(i-1254)%7]
-  }
+  const [,en,text,note]=details[selected]
+  const name=partTitle(selected,individual)
   const related=layerOf(selected)==='nerve'?[['mental','颏神经'],['infra','眶下神经'],['lingual','舌神经'],['nerve','下牙槽神经']]:[['angle','下颌角'],['joint','髁突'],['nerve','下牙槽神经']]
   if(selected==='lower')related.splice(1,0,['chin','颏部（下巴）'])
   if(selected==='chin')related.unshift(['mental','颏神经'])
-  $('info').innerHTML='<div class="tag">结构讲解</div><h1>'+name+'</h1><div class="en">'+en+'</div><p>'+text+'</p><div class="note"><strong>'+icon('lightbulb')+'观察提示</strong><p>'+note+'</p></div><div class="row"><button id="isolate">'+icon('focus')+(isolated?'退出单独查看':'单独查看')+'</button><button id="nerve" class="'+(xray?'on':'')+'">'+icon('activity')+'神经透视</button></div><div class="related"><span>相关结构</span>'+related.filter(([k])=>k!==selected).map(([k,t])=>'<button data-pick="'+k+'">'+icon(['angle','joint','chin'].includes(k)?'box':'activity')+t+icon('chevron-right')+'</button>').join('')+'</div>'
+  $('info').innerHTML='<div class="tag">结构讲解</div><h1>'+name+'</h1><div class="en">'+(name!==details[selected][0]?details[selected][0]+' · ':'' )+en+'</div><p>'+text+'</p><div class="note"><strong>'+icon('lightbulb')+'观察提示</strong><p>'+note+'</p></div><div class="row"><button id="isolate">'+icon('focus')+(isolated?'退出单独查看':'单独查看')+'</button><button id="nerve" class="'+(xray?'on':'')+'">'+icon('activity')+'神经透视</button></div><div class="related"><span>相关结构</span>'+related.filter(([k])=>k!==selected).map(([k,t])=>'<button data-pick="'+k+'">'+icon(['angle','joint','chin'].includes(k)?'box':'activity')+t+icon('chevron-right')+'</button>').join('')+'</div>'
   if(selected==='chin')$('info').insertAdjacentHTML('beforeend','<button class="footbtn" data-mode="5">查看颏成形术 →</button>')
  }else{
   const p=procedures[proc]
@@ -521,27 +456,31 @@ function info(){
   $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend','<div class="row" style="margin-bottom:12px"><button id="hardware" class="'+(showHardware?'on':'')+'">'+icon('box')+'固定件</button><button id="detail">'+icon('focus')+'局部放大</button></div>')
  }
  if(mode&&proc===0&&step>=2){
-  const volume=()=>models['angle_'+cutLevel][5].toFixed(2)+' cm³'
-  const slider='<div class="movement"><div>双侧切除范围 <span id="volume">'+volume()+'</span></div><input id="cutLevel" type="range" min="1" max="8" value="'+cutLevel+'" style="--p:'+(cutLevel-1)*100/7+'%"><div class="ends"><span>较小</span><span>较大</span></div><p style="font-size:12px;margin-top:6px;color:#95a9bb">示意模型骨块体积，仅用于比较</p></div>'
+  const volume=()=>volumes['angle_'+cutLevel].toFixed(2)+' cm³'
+  const slider='<div class="movement"><div>双侧切除范围 <span id="volume">'+volume()+'</span></div><input id="cutLevel" aria-label="双侧切除范围" type="range" min="1" max="8" value="'+cutLevel+'" style="--p:'+(cutLevel-1)*100/7+'%"><div class="ends"><span>较小</span><span>较大</span></div><p style="font-size:12px;margin-top:6px;color:#95a9bb">示意模型骨块体积，仅用于比较</p></div>'
   $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend',slider)
   $('cutLevel').oninput=e=>{
    cutLevel=+e.target.value
    $('volume').textContent=volume()
    e.target.style.setProperty('--p',(cutLevel-1)*100/7+'%')
-   playing=false
+   pausePlayback()
    model()
   }
  }
  if(mode&&step===3){
-  const slider='<div class="movement"><div>骨段移动进度<span id="movePct">'+Math.round(movement*100)+'%</span></div><input id="move" type="range" min="0" max="100" value="'+movement*100+'" style="--p:'+movement*100+'%"></div>'
+  const slider='<div class="movement"><div>骨段移动进度<span id="movePct">'+Math.round(movement*100)+'%</span></div><input id="move" aria-label="骨段移动进度" type="range" min="0" max="100" value="'+movement*100+'" style="--p:'+movement*100+'%"></div>'
   $('info').querySelector('.stepTitle+p').insertAdjacentHTML('afterend',slider)
   $('move').oninput=e=>{
    movement=+e.target.value/100
    $('movePct').textContent=e.target.value+'%'
    e.target.style.setProperty('--p',e.target.value+'%')
-   playing=false
+   pausePlayback()
    model()
   }
+ }
+ for(const el of all('[data-step]')){
+  el.setAttribute('aria-label','第 '+(+el.dataset.step+1)+' 步 '+el.title)
+  if(+el.dataset.step===step)el.setAttribute('aria-current','step')
  }
  icons()
 }
@@ -565,6 +504,14 @@ function pick(key,id=''){
   }else orient()
  }else if(isolated)orient()
  sync()
+}
+function pausePlayback(){
+ if(!playing)return
+ playing=false
+ if($('play')){
+  $('play').innerHTML=icon('play')+'自动播放'
+  icons()
+ }
 }
 function goStep(index,compare=false){
  step=index
@@ -591,7 +538,9 @@ function goStep(index,compare=false){
  if(proc===5&&index===3)orient(['short','long'].includes(chinMove)?0:1)
 }
 function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
- simulator.stop()
+ if(document.body.classList.contains('focused'))$('focusView').click()
+ simulator?.stop()
+ prepareMode(n,procedure)
  showReference=false
  graft=false
  references.clear()
@@ -603,13 +552,14 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
  document.body.classList.toggle('jawDemo',n===2&&(procedure===6||procedure===7))
  $('showLayers').lastChild.textContent=n===4?'场景':'分层'
  $('showInfo').lastChild.textContent=n===4?'调整':'讲解'
- $('hint').lastChild.textContent=n===4?'同步旋转 · 滚轮缩放 · 教学形变示意':'拖动旋转 · 滚轮缩放 · 点击查看结构'
+ $('view').setAttribute('aria-label',n===4?'参考头部同步旋转与缩放':'三维颌面模型，拖动旋转，滚轮缩放，右键平移')
  mode=n;proc=procedure;step=0;selected='lower';individual='';isolated='';playing=false;spread=0;back=false;xray=false;cutLevel=6
  document.body.classList.toggle('sim',mode===4)
  $('compareLabels').hidden=mode!==4
- simulator.root.visible=mode===4
+ if(simulator)simulator.root.visible=mode===4
  if(mode===4){
-  profile(false)
+  $('info').replaceChildren()
+  profile?.(false)
   brackets(0,false)
   parts.forEach(p=>p.visible=false)
   plates.forEach(p=>p.visible=false)
@@ -620,6 +570,8 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
   sync()
   return
  }
+ $('adjust').replaceChildren()
+ $('scenes').replaceChildren()
  dimensions()
  visible=anatomyLayers()
  if(mode)goStep(0)
@@ -628,16 +580,18 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0){
 }
 function modal(html){
  $('modal').innerHTML=html
- document.querySelector('dialog').showModal()
+ $('modal').querySelector('h2').id='readingTitle'
+ if(!$('reading').open)$('reading').showModal()
+ $('reading').scrollTop=0
 }
 const sources='<h2>模型与医学资料</h2><p>本图谱采用成年男性参考模型，包含独立颅面骨、28 颗恒牙和牙龈。神经、切面、固定件和骨段移动为教学示意。真实方案需结合个体影像、咬合与临床检查。</p><h3>解剖数据</h3><p>BodyParts3D, © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0 International. 采用 OMF Atlas 整理的 BodyParts3D 4.0 高分辨率网格，重新分层、着色并生成模拟截骨面。</p><a href="https://github.com/zuxine/OMFAtlas" target="_blank">OMF Atlas ↗</a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank">BodyParts3D ↗</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0 ↗</a><h3>医学阅读</h3><a href="https://www.baoms.org.uk/patients/procedures/26/maxillary_upper_jaw_osteotomy" target="_blank">英国口腔颌面外科医师协会 · 上颌截骨 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/24/orthognathic_surgery" target="_blank">英国口腔颌面外科医师协会 · 下颌截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/29481477/" target="_blank">下颌角截骨并发症回顾 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/11482616/" target="_blank">下颌角外板去除 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/20737177/" target="_blank">下牙槽神经骨内走行 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/18083422/" target="_blank">上下颌前牙区截骨与软组织变化 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/23147305/" target="_blank">根尖下截骨与咬合评估 ↗</a>'
-const guide='<h2>使用说明</h2><h3>旋转、放大与平移</h3><p>拖动模型旋转，滚轮或双指捏合缩放。鼠标右键拖动或双指滑动可平移。底部按钮可以切换观察方向、自动旋转或重置视图。</p><h3>分层与拆解</h3><p>点击骨骼、牙齿或标注查看结构说明。点击眼睛图标隐藏或显示对应层。拖动拆解滑块，观察各块骨骼与牙列的相对位置。</p><h3>神经与手术</h3><p>神经透视会同时打开神经层和骨骼透视。黄色线条表示部分感觉神经的示意走行。手术页面可逐步播放，点击进度条跳至对应步骤。橙色表示即将分离的骨段。</p><button class="footbtn" id="sources">模型与医学资料 ↗</button>'
+const guide='<h2>使用说明</h2><h3>查找、收藏与导出</h3><p>用「查找」直达结构、手术、CT 或照片。收藏可恢复当前教学视图，刷新页面后清除。「存图」只保存模型、标注和教学说明。CT 不参与收藏或导出。</p><h3>键盘操作</h3><p>/ 查找　1–4 切换方向　+ / − 缩放　R 重置视图　F 专注　[ / ] 上一步与下一步。用 Tab 选中模型后，方向键可旋转。Esc 关闭面板或退出专注。</p><h3>旋转、放大与平移</h3><p>拖动模型旋转，滚轮或双指捏合缩放。鼠标右键拖动或双指滑动可平移。底部按钮可以切换观察方向、自动旋转或重置视图。</p><h3>分层与拆解</h3><p>点击骨骼、牙齿或标注查看结构说明。点击眼睛图标隐藏或显示对应层。拖动拆解滑块，观察各块骨骼与牙列的相对位置。</p><h3>神经与手术</h3><p>神经透视会同时打开神经层和骨骼透视。黄色线条表示部分感觉神经的示意走行。手术页面可逐步播放，点击进度条跳至对应步骤。橙色表示即将分离的骨段。</p><button class="footbtn" id="guideLesson">阅读或打印文字讲义</button><button class="footbtn" id="guideSources">模型与医学资料 ↗</button>'
 $('spread').oninput=e=>{
  const before=spread
  spread=+e.target.value/100
  const rebuild=mode||isolated
  isolated=''
- if(mode){mode=0;proc=0;step=0;playing=false;visible=anatomyLayers();xray=false;document.body.classList.remove('chinMode','jawDemo')}
+ if(mode){mode=0;proc=0;step=0;playing=false;visible=anatomyLayers();xray=false;showReference=false;document.body.classList.remove('chinMode','jawDemo')}
  if(before===0||spread===0||Math.abs(spread-before)>.1)orient(-1,'lower')
  else if(tween)tween.zoom=1/(1+spread*.63)
  else{camera.zoom=1/(1+spread*.63);camera.updateProjectionMatrix()}
@@ -675,7 +629,7 @@ document.addEventListener('click',e=>{
   btn.setAttribute('aria-pressed',String(showReference))
   btn.textContent=(showReference?'隐藏':'显示')+'术前骨段轮廓'
   updateReference()
-  dirty=true
+  invalidate()
  }
  else if(d.graft!==undefined){
   graft=d.graft==='1'
@@ -686,8 +640,9 @@ document.addEventListener('click',e=>{
  else if(d.view!==undefined)orient(+d.view,mode||isolated?selected:'lower')
  else if(d.pick)pick(d.pick)
  else if(d.eye){
-  if(isolated)isolated=''
-  if(visible.has(d.eye))visible.delete(d.eye)
+  const wasShown=shown(d.eye)
+  if(isolated){isolated='';orient(-1,'lower')}
+  if(wasShown)visible.delete(d.eye)
   else visible.add(d.eye)
   sync()
  }else if(d.step!==undefined){playing=false;goStep(+d.step)}
@@ -716,9 +671,16 @@ document.addEventListener('click',e=>{
  }else if(id==='labels'){
   labels=!labels
   btn.classList.toggle('on',labels)
-  dirty=true
+  btn.setAttribute('aria-pressed',labels)
+  invalidate()
  }
- else if(id==='isolate'){isolated=isolated?'':layerOf(selected);spread=0;orient();sync()}
+ else if(id==='isolate'){
+  isolated=isolated?'':layerOf(selected)
+  visible.add(layerOf(selected))
+  spread=0
+  orient()
+  sync()
+ }
  else if(id==='hardware'){showHardware=!showHardware;sync()}
  else if(id==='detail'){
   const s=camera.position.x>=orbit.target.x?1:-1
@@ -733,8 +695,8 @@ document.addEventListener('click',e=>{
   tween.b.setFromUnitVectors(vec(0,0,1),vec(s*(proc===2||proc===3?1:.55),.05,proc===2||proc===3?.18:1).normalize())
   tween.zoom=proc===5?4.4:proc===1?3.05:3.7
  }
- else if(id==='reset'){spread=0;isolated='';simulator.stop();orient(-1,'lower');sync()}
- else if(id==='rotate'){orbit.autoRotate=!orbit.autoRotate;btn.classList.toggle('on',orbit.autoRotate);dirty=true}
+ else if(id==='reset'){spread=0;isolated='';simulator?.stop();orient(-1,'lower');sync()}
+ else if(id==='rotate'){orbit.autoRotate=!orbit.autoRotate;btn.classList.toggle('on',orbit.autoRotate);btn.setAttribute('aria-pressed',orbit.autoRotate);invalidate()}
  else if(id==='prev'||id==='next'||id==='compare'){
   playing=false
   const compare=id==='compare'&&newPlan()
@@ -744,16 +706,21 @@ document.addEventListener('click',e=>{
  }
  else if(id==='play'){
   playing=!playing
+  requestFrame()
   if(playing&&step===4)goStep(0)
   playTime=performance.now()-(newPlan()&&step===3?movement*2200:0)
   info()
  }
  else if(id==='risk')modal('<h2>风险与恢复</h2><p>'+procedures[proc].risk+'</p><h3>术前评估</h3><p>医生会了解病史、用药、口腔健康和手术目标，结合影像评估骨骼与神经关系。正颌治疗通常还需正畸团队共同规划。</p><h3>术后恢复</h3><p>早期可能有肿胀、疼痛和张口受限。口腔清洁、饮食、用药及复诊安排以手术团队指导为准。出现呼吸困难或大量出血时应立即寻求急救。</p><h3>复诊时可询问</h3><p>我的骨骼与神经位置有什么特点？手术会改变哪些功能和外观？有哪些替代方案？感觉恢复和复诊如何安排？</p>')
  else if(id==='help')modal(guide)
- else if(id==='sources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/25/genioplasty_chin_surgery" target="_blank">英国口腔颌面外科医师协会 · 颏成形术 ↗</a><a href="https://my.clevelandclinic.org/health/treatments/24041-sliding-genioplasty" target="_blank">克利夫兰诊所 · 滑动式颏成形术 ↗</a>')
+ else if(id==='guideLesson'){$('reading').close();showLesson()}
+ else if(id==='sources'||id==='guideSources')modal(sources+'<a href="https://pubmed.ncbi.nlm.nih.gov/20927516/" target="_blank">颧骨颧弓 L 形截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/27801697/" target="_blank">颧骨手术并发症分析 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/25/genioplasty_chin_surgery" target="_blank">英国口腔颌面外科医师协会 · 颏成形术 ↗</a><a href="https://my.clevelandclinic.org/health/treatments/24041-sliding-genioplasty" target="_blank">克利夫兰诊所 · 滑动式颏成形术 ↗</a>')
  else if(id==='close')document.querySelector('dialog').close()
  else if(id==='openPhotos'){photoSimulator.open()}
- else if(id==='full'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}
+ else if(id==='full'){
+  const action=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+  action.catch(()=>notify('当前浏览器无法全屏，可使用「专注」放大观察区。'))
+ }
  else if(id==='showLayers'||id==='showInfo'){
   const target=$(mode===4?(id==='showLayers'?'scenes':'adjust'):(id==='showLayers'?'left':'right'))
   const opened=target.classList.contains('open')
@@ -762,33 +729,51 @@ document.addEventListener('click',e=>{
   if((proc===5||newPlan())&&!opened&&target.id==='right')target.scrollTop=0
  }
  if(mobile()&&d.pick){closePanels();$('right').classList.add('open')}
+ if(d.eye||d.proc!==undefined||d.chin||d.step!==undefined||id==='next'||id==='prev'||id==='isolate'||id==='nerve'||d.pick){
+  const selector=id?'#'+id:['eye','proc','chin','step','pick'].filter(k=>k in d).map(k=>'[data-'+k+'="'+d[k]+'"]').join('')
+  if(e.detail===0&&selector)document.querySelector(selector)?.focus({preventScroll:true})
+ }
 })
 document.addEventListener('fullscreenchange',()=>{$('full').innerHTML=icon(document.fullscreenElement?'minimize':'maximize');icons()})
 window.addEventListener('resize',dimensions)
-orbit.addEventListener('start',()=>{tween=null;orbit.autoRotate=false;$('rotate').classList.remove('on');all('[data-view]').forEach(el=>el.classList.remove('on'))})
-orbit.addEventListener('change',()=>dirty=true)
+new ResizeObserver(dimensions).observe($('stage'))
+orbit.addEventListener('start',stopCamera)
+orbit.addEventListener('change',()=>invalidate())
 const ray=new T.Raycaster()
+ray.firstHitOnly=true
+const pinNodes=labelPool($('pins'))
 let start
-canvas.onpointerdown=e=>{start=[e.clientX,e.clientY];if(mobile())closePanels()}
+canvas.onpointerdown=e=>{
+ start=e.isPrimary&&e.button===0?[e.clientX,e.clientY,e.pointerId]:null
+}
+canvas.onpointercancel=()=>{start=null}
+canvas.onpointermove=e=>{
+ if(start&&Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>5)start=null
+}
 canvas.onpointerup=e=>{
  if(mode===4)return
- if(!start||Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>5)return
+ if(!start||start[2]!==e.pointerId||Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>5)return
+ start=null
+ if(mode){if(mobile()){$('left').classList.remove('open');$('right').classList.add('open')}return}
  const rect=canvas.getBoundingClientRect()
  ray.setFromCamera(new T.Vector2((e.clientX-rect.x)/rect.width*2-1,1-(e.clientY-rect.y)/rect.height*2),camera)
  const hits=ray.intersectObjects(parts.filter(p=>p.visible),false)
  const hit=xray?hits.find(h=>h.object.userData.key==='nerve')||hits[0]:hits[0]
  if(hit){
   const {key,id,kind}=hit.object.userData
-  if(!mode)pick(kind||key,id)
+  if(mobile())closePanels()
+  pick(kind||key,id)
   if(mobile())$('right').classList.add('open')
  }
 }
 function pins(){
- const box=$('pins')
- if(!labels||mode===4||camera.zoom>3.1){box.innerHTML='';return}
+ pinNodes.begin()
+ if(!labels||mode===4||camera.zoom>3.1||isolated&&individual&&groupsOrTooth(individual)){pinNodes.end();return}
  const side=camera.position.x>=orbit.target.x?1:-1
  const w=canvas.clientWidth,h=canvas.clientHeight
  const origin=canvas.offsetLeft
+ const tools=mobile()&&innerHeight<=540?$('tools'):null
+ const reserved=tools&&tools.offsetLeft<15?tools.offsetWidth+tools.offsetLeft:0
  const items=mode?proc===0?[['angle','下颌角',[side*40,24,14],-1]]:proc===1?[['upper','上颌骨',[side*24,72,66],1]]:proc===2?[['joint','髁突',[side*49,80,0],-1],['lower','下颌体',[side*22,14,57],1]]:[['upper','上颌骨',[side*24,72,66],1],['lower','下颌体',[side*22,14,57],1]]:[
  ['skull','额骨',[side*28,163,69],-1,'3200'],['face','颧骨',[side*51,94,47],1,side>0?'3287':'3392'],['upper','上颌骨',[side*23,72,66],-1,side>0?'3269':'3375'],['lower','下颌骨',[side*19,13,62],-1,'3289'],['angle','下颌角',[side*40,24,14],1,'3289']]
  if(mode&&newPlan()){
@@ -810,7 +795,7 @@ function pins(){
   if(!mode||proc===1||proc===3||proc===4||newPlan())items.push(['infra','眶下神经',infraExit[side],-1])
  }
  const placed=[]
- box.innerHTML=''
+ const pickable=!xray&&!mode?parts.filter(p=>p.visible):[]
  for(const [key,title,position,dir,id] of items){
   if(!shown(layerOf(key))||mobile()&&items.length>3&&!['angle','upper','nerve','infra'].includes(key))continue
   if(mode&&key==='angle'&&step===4)continue
@@ -832,28 +817,26 @@ function pins(){
   if(Math.abs(p.x)>.95||Math.abs(p.y)>.92)continue
   const x=(p.x+1)*w/2,y=(1-p.y)*h/2
   const left=dir*side<0
-  const available=left?x:w-x
-  const len=Math.min(mobile()?42:mode?136:Math.max(85,available-w*.13),available-95)
-  if(len<16||y<40||y>h-(mobile()?126:84)||placed.some(p=>Math.abs(p.y-y)<35&&p.left===left))continue
+  const available=left?x-(reserved&&y<tools.offsetHeight+24?reserved:0):w-x
+  const buttonWidth=title.length*(mobile()?11:12)+(mobile()?22:28)
+  const len=Math.min(mobile()?Math.max(42,available-buttonWidth-12):mode?136:Math.max(85,available-w*.13),available-Math.max(buttonWidth,mobile()?0:95))
+  if(len<16||y<(mobile()?18:66)||y>h-(mobile()?18:84)||placed.some(p=>Math.abs(p.y-y)<35&&p.left===left))continue
   if(!xray&&!mode){
    ray.setFromCamera(p,camera)
-   const hit=ray.intersectObjects(parts.filter(p=>p.visible),false)[0]
+   const hit=ray.intersectObjects(pickable,false)[0]
    if(hit&&hit.point.distanceTo(world)>22)continue
   }
   placed.push({y,left})
-  const el=document.createElement('div')
-  el.className='pin '+(left?'flip ':'')+(selected===key?'active ':'')+(layerOf(key)==='nerve'?'gold':'')
-  el.style.left=origin+x+'px';el.style.top=y+'px'
-  el.innerHTML='<span style="width:'+len+'px"></span><button '+(mode?'':'data-pick="'+key+'"')+'>'+title+'</button>'
-  box.appendChild(el)
+  const classes=(left?'flip ':'')+(selected===key?'active ':'')+(layerOf(key)==='nerve'?'gold':'')
+  pinNodes.place(key,title,origin+x,y,len,classes,!mode)
  }
+ pinNodes.end()
 }
 function render(now){
- requestAnimationFrame(render)
- if($('ct').open)return
+ if(resizePending)resizeViewport()
  const dt=Math.min(100,now-previous);previous=now
  if(playing&&newPlan()&&step===3){
-  const percent=Math.min(100,Math.round((now-playTime)/22))
+  const percent=T.MathUtils.clamp(Math.round((now-playTime)/22),0,100)
   if(percent!==Math.round(movement*100)){
    movement=percent/100
    $('move').value=percent
@@ -875,37 +858,125 @@ function render(now){
   if(step===4){playing=false;info()}else goStep(step+1)
  }
  if(tween){
-  const t=Math.min(1,(now-tween.start)/550),smooth=t*t*(3-2*t)
+  const t=reduceMotion.matches?1:T.MathUtils.clamp((now-tween.start)/550,0,1),smooth=t*t*(3-2*t)
   orbit.target.lerpVectors(tween.from,tween.target,smooth)
   const q=tween.a.clone().slerp(tween.b,smooth)
   camera.position.copy(vec(0,0,800).applyQuaternion(q)).add(orbit.target)
   camera.zoom=T.MathUtils.lerp(tween.oldZoom,tween.zoom,smooth)
   camera.updateProjectionMatrix()
   if(t>=1)tween=null
-  dirty=true
+  invalidate()
  }
  orbit.update(dt/1000)
  if(animating){
   animating=false
   for(const p of parts){
    const end=p.userData.end
-   p.position.lerp(end,1-Math.exp(-dt/110))
-   if(p.position.distanceTo(end)>.05)animating=true
+   p.position.lerp(end,reduceMotion.matches?1:1-Math.exp(-dt/110))
+   if(p.position.distanceToSquared(end)>.0025)animating=true
    else p.position.copy(end)
   }
-  dirty=true
+  invalidate()
  }
- if(!dirty)return
+ if(!dirty)return playing||orbit.autoRotate
+ dirty=false
  if(mode===4)simulator.render()
  else if(xray||tween||animating||orbit.autoRotate)renderer.render(scene,camera)
  else composer.render()
+ present(canvas,buffer)
  pins()
- dirty=false
+ $('startup')?.remove()
+ return playing||animating||orbit.autoRotate||!!tween
 }
-const simulator=createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty:()=>dirty=true,closePanels,mobile})
 const photoSimulator=createPhotoSimulator()
-createCT({boneMaterial,boneLighting})
+createCT({boneMaterial})
+$('full').hidden=!document.fullscreenEnabled
+buffer.addEventListener('webglcontextlost',e=>{
+ e.preventDefault()
+ stopCamera()
+ playing=false
+ $('toast').textContent='图形上下文中断，正在等待浏览器恢复…'
+})
+buffer.addEventListener('webglcontextrestored',()=>{notify('图形显示已恢复');invalidate()})
+function locate(key,id=''){
+ setMode(0)
+ pick(key,id)
+ if(id){
+  isolated=layerOf(key)
+  sync()
+  orient()
+ }else if(['lower','upper','teeth','gum','arch','face','skull'].includes(key)){
+  if(['teeth','gum'].includes(key))isolated=key
+  sync()
+  orient()
+  if(['upper','face','arch','lower'].includes(key)){
+   const lower=key==='lower',arch=key==='arch'
+   tween.target.set(arch?48:0,lower?37:arch?80:76,lower?30:arch?18:44)
+   tween.zoom=arch?2.2:1.48
+  }
+ }
+ if(mobile())$('right').classList.add('open')
+}
+function viewTitle(){
+ if(mode===4)return simulator.title()
+ if(!mode)return partTitle(selected,individual)+(isolated?' · 单独查看':'')
+ const procedure=procedures[proc]
+ return procedure.title+' · '+procedure.steps[step][0]+(step===3?' '+Math.round(movement*100)+'%':'')
+}
+function captureView(){
+ return {mode,proc,step,selected,individual,isolated,visible:[...visible],xray,labels,spread,back,
+  movement,cutLevel,chinMove,graft,showReference,showHardware,showBrackets,showProfile,locatePremolars,
+  position:camera.position.clone(),target:orbit.target.clone(),zoom:camera.zoom,
+  simulation:mode===4?simulator.capture():null}
+}
+function restoreView(state){
+ setMode(state.mode,state.proc)
+ ;({step,selected,individual,isolated,xray,labels,spread,back,movement,cutLevel,chinMove,
+  graft,showReference,showHardware,showBrackets,showProfile,locatePremolars}=state)
+ visible=new Set(state.visible)
+ if(state.simulation)simulator.restore(state.simulation)
+ sync()
+ stopCamera()
+ // Drain residual OrbitControls damping before applying the saved pose.
+ orbit.enableDamping=false
+ orbit.update()
+ camera.position.copy(state.position)
+ orbit.target.copy(state.target)
+ camera.zoom=state.zoom
+ camera.updateProjectionMatrix()
+ orbit.update()
+ orbit.enableDamping=true
+ for(const part of parts)part.position.copy(part.userData.end)
+ animating=false
+ invalidate()
+}
+function stopCamera(){
+ tween=null
+ orbit.autoRotate=false
+ $('rotate').classList.remove('on')
+ $('rotate').setAttribute('aria-pressed','false')
+ all('[data-view]').forEach(el=>el.classList.remove('on'))
+}
+function zoom(factor){
+ stopCamera()
+ camera.zoom=T.MathUtils.clamp(camera.zoom*factor,orbit.minZoom,orbit.maxZoom)
+ camera.updateProjectionMatrix()
+ invalidate()
+}
+function rotate(key){
+ stopCamera()
+ const angle=Math.PI/12
+ if(key==='arrowleft'||key==='arrowright')orbit.rotateLeft(key==='arrowleft'?angle:-angle)
+ else orbit.rotateUp(key==='arrowup'?angle:-angle)
+ invalidate()
+}
+createTools({canvas,parts:parts.flatMap(({userData:{key,id}})=>
+ key==='nerve'?[]:[{key,id,title:partTitle(key,id)}]),
+ locate,setMode,scenarios,openScenario:i=>{setMode(4);simulator.select(i)},
+ openPhotos:()=>photoSimulator.open(),capture:captureView,restore:restoreView,
+ title:viewTitle,dimensions,closePanels,zoom,rotate})
+
 sync()
 dimensions()
 orient()
-requestAnimationFrame(render)
+requestFrame()

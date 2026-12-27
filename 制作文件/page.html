@@ -1,13 +1,39 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>颌面图谱 · 3D 解剖与手术演示</title><style>/*STYLE*/</style></head>
 <body>
+<div id="startup" role="status"><strong>正在打开颌面图谱</strong><span>载入离线模型与纹理…</span></div>
+<noscript><style>
+ body> :not(#lesson),#lessonActions button,#lessonActions .lessonRow+.lessonRow{display:none!important}
+ #lesson{display:block}
+ @media screen{
+  #lessonReason{display:block!important}
+  #lessonReason:before{content:"启用 JavaScript 后可使用三维交互与讲义搜索。"}
+ }
+ @media print{
+  body{display:block;height:auto;overflow:visible;background:white}
+  #lesson{overflow:visible}
+ }
+</style></noscript>
+/*LESSON*/
 <header>
 <div class="brand"><svg viewBox="0 0 40 42" width="35" height="37" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M20 2 37 11.5V31L20 40 3 31V11.5Z M3 11.5 20 21 37 11.5 M20 21V40 M11 7 28 16.5V25L20 30 12 25V16.5L29 7 M12 25 3 31 M28 25 37 31"/></svg><b>颌面图谱</b><span>3D ANATOMY</span></div>
-<nav id="nav"><button data-mode="0" class="on">解剖探索</button><button data-mode="1">下颌角手术</button><button data-mode="3">颧骨颧弓手术</button><button data-mode="5">颏成形术</button><button data-mode="2">正颌手术</button><button data-mode="4">外观模拟</button></nav>
+<nav id="nav" aria-label="图谱模式"><button data-mode="0" class="on">解剖探索</button><button data-mode="1" aria-label="下颌角手术">下颌角<span>手术</span></button><button data-mode="3" aria-label="颧骨颧弓手术">颧骨颧弓<span>手术</span></button><button data-mode="5">颏成形术</button><button data-mode="2" aria-label="正颌手术">正颌<span>手术</span></button><button data-mode="4">外观模拟</button></nav>
 <div class="actions"><button id="ctOpen" title="导入头颅 CT"><i data-lucide="scan-line"></i>导入 CT</button><button id="help" title="使用说明"><i data-lucide="circle-help"></i><span>使用说明</span></button><button id="full" title="全屏"><i data-lucide="maximize"></i></button></div>
 </header>
 <main>
-<div id="stage"><canvas id="view"></canvas><div id="pins"></div><div id="hint"><i data-lucide="mouse-pointer-2"></i>拖动旋转 · 滚轮缩放 · 点击查看结构</div></div>
+<div id="stage">
+ <canvas id="view" aria-label="三维颌面模型，拖动旋转，滚轮缩放，右键平移" tabindex="0"></canvas>
+ <div id="pins"></div>
+</div>
+<div id="tools" role="group" aria-label="教学工具">
+ <button id="find" title="查找结构或功能（/）" aria-haspopup="dialog"><i data-lucide="search"></i>查找<kbd>/</kbd></button>
+ <button id="bookmarks" title="收藏或恢复视图" aria-haspopup="dialog"><i data-lucide="bookmark"></i>收藏<span id="savedCount" hidden></span></button>
+ <button id="snapshot" title="保存当前教学图为 PNG"><i data-lucide="camera"></i>存图</button>
+ <button id="focusView" title="切换专注模式（F）" aria-pressed="false"><i data-lucide="panel-left-close"></i><span>专注</span></button>
+ <button id="quickUndo" class="brushAction" title="撤销擦除（Ctrl + Z）" disabled><i data-lucide="refresh-ccw"></i>撤销</button>
+ <button id="endBrush" class="brushAction" title="结束擦除（Esc）"><i data-lucide="focus"></i>结束擦除</button>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
 <div id="compareLabels" hidden><b>术前</b><b>术后示意</b></div>
 <aside class="panel" id="scenes"></aside>
 <aside class="panel" id="adjust"></aside>
@@ -17,21 +43,32 @@
 <div class="settings">
 <button id="xray"><i data-lucide="scan-line"></i>骨骼透视<em></em></button>
 <button id="labels" class="on"><i data-lucide="tags"></i>结构标注<em></em></button>
-<div class="slide"><div><i data-lucide="box"></i>拆解程度<span id="pct">0%</span></div><input id="spread" type="range" min="0" max="100" value="0"><div class="ends"><span>复位</span><span>完全拆解</span></div></div>
+<div class="slide"><div><i data-lucide="box"></i>拆解程度<span id="pct">0%</span></div><input id="spread" aria-label="拆解程度" type="range" min="0" max="100" value="0"><div class="ends"><span>复位</span><span>完全拆解</span></div></div>
 </div>
 </aside>
 <aside class="panel" id="right"><div id="info"></div></aside>
-<div id="dock">
+<div id="dock" role="group" aria-label="观察方向与缩放">
 <button data-view="0" title="正面"><i data-lucide="scan-face"></i>正面</button>
 <button data-view="1" title="左侧"><i data-lucide="arrow-left"></i>左侧</button>
 <button data-view="2" title="右侧"><i data-lucide="arrow-right"></i>右侧</button>
 <button data-view="3" title="下方"><i data-lucide="arrow-down"></i>下方</button>
-<span></span><button id="rotate" title="自动旋转"><i data-lucide="rotate-3d"></i></button><button id="reset" title="重置视图"><i data-lucide="refresh-ccw"></i></button>
+<span></span><button id="zoomOut" title="缩小（−）" aria-label="缩小"><i data-lucide="minus"></i></button><button id="zoomIn" title="放大（+）" aria-label="放大"><i data-lucide="plus"></i></button><button id="rotate" title="自动旋转"><i data-lucide="rotate-3d"></i></button><button id="reset" title="重置视图"><i data-lucide="refresh-ccw"></i></button>
 </div>
 <div id="mobile"><button id="showLayers"><i data-lucide="layers"></i>分层</button><button id="showInfo"><i data-lucide="book-open"></i>讲解</button></div>
 </main>
 <footer><span><i data-lucide="info"></i>解剖与手术教学示意 · 神经走行及骨段移动因人而异</span><button id="sources">模型与医学资料 <i data-lucide="arrow-up-right"></i></button></footer>
-<dialog><button id="close" title="关闭"><i data-lucide="x"></i></button><div id="modal"></div></dialog>
+<dialog id="reading" aria-labelledby="readingTitle"><button id="close" title="关闭"><i data-lucide="x"></i></button><div id="modal"></div></dialog>
+<dialog id="finder" class="sheet" aria-label="查找结构和功能">
+ <div class="sheetTitle"><i data-lucide="search"></i><input id="query" type="search" role="combobox" aria-autocomplete="list" aria-controls="hits" aria-expanded="true" placeholder="查找结构、手术或工具" autocomplete="off" aria-label="输入结构或功能名" autofocus><button data-dismiss title="关闭查找"><i data-lucide="x"></i></button></div>
+ <div id="hits" role="listbox" aria-label="查找结果"></div>
+ <div class="sheetFoot"><span id="hitCount" role="status"></span><span>↑ ↓ 选择　Enter 打开</span></div>
+</dialog>
+<dialog id="library" class="sheet" aria-labelledby="libraryTitle">
+ <div class="sheetTitle"><i data-lucide="bookmark"></i><h2 id="libraryTitle">视图收藏</h2><button data-dismiss title="关闭收藏"><i data-lucide="x"></i></button></div>
+ <div id="savedViews"></div>
+ <button id="saveView">收藏当前视图</button>
+ <div class="sheetFoot">最多 6 个，仅在本页保留。刷新后清除，不含 CT 或本地照片。</div>
+</dialog>
 <dialog id="photos" aria-label="三视图模拟">
  <header><strong>三视图模拟</strong><span>本地照片 · 轮廓形变示意</span><button id="photoExit">返回图谱</button></header>
  <div id="photoWorkspace">
@@ -56,6 +93,7 @@
    <h2>轮廓调整</h2>
    <p>三个角度同步调整。向右增加标示的变化，向左反向调整。</p>
    <div id="photoRanges"></div>
+   <div class="row photoHistory"><button id="photoUndo">撤销</button><button id="photoRedo">重做</button></div>
    <div class="row"><button id="photoReset">还原照片</button><button id="photoAlign">校准位置</button></div>
    <div id="alignTools" hidden>
     <p>在术前照片上拖动标记，对准颧骨、下颌角、嘴唇和下巴。每个角度独立校准。</p>
@@ -64,9 +102,11 @@
    </div>
    <button id="photoCompare">按住查看原图</button>
    <button id="photoExport">保存当前对比图</button>
+   <button id="photoAll">保存三视图合集</button>
    <p>仅模拟照片外观，无法从照片判断骨骼、咬合或预测真实术后效果。</p>
   </section>
  </div>
 </dialog>
 /*CT*/
+<script id="ctWorker" type="text/plain">/*WORKER*/</script>
 <script id="data" type="application/json">/*DATA*/</script><script>/*APP*/</script></body></html>

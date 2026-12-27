@@ -89,11 +89,16 @@ function validate(frames){
   hu:first.hu,loss:frames.some(f=>f.loss),inverse:first.photo==='MONOCHROME1'}
 }
 
-async function header(file){
+const headerBytes=64*1024
+function readRange(file,start=0,end=file.size){
+ return file.read?file.read(start,end):file.slice(start,end).arrayBuffer()
+}
+async function header(file,first){
  const limit=32*1024*1024
- let size=Math.min(file.size,512*1024)
+ let size=Math.min(file.size,headerBytes)
  while(true){
-  const bytes=new Uint8Array(await file.slice(0,size).arrayBuffer())
+  const bytes=new Uint8Array(first||await readRange(file,0,size))
+  first=null
   try{
    const ds=dicom.parseDicom(bytes,{untilTag:'x7fe00010'})
    if(ds.elements.x7fe00010||size===file.size)return ds
@@ -107,11 +112,24 @@ async function header(file){
 export async function indexFiles(files,progress){
  const groups=new Map()
  let skipped=0
+ // Prefetch small headers in order. Larger headers still grow one at a
+ // time, so a folder of enhanced multi-frame files cannot exhaust memory.
+ const pending=new Map()
+ function prefetch(i){
+  const file=files[i]
+  if(file)pending.set(i,readRange(file,0,Math.min(file.size,headerBytes)).catch(()=>null))
+ }
+ const ahead=6
+ for(let i=0;i<ahead;i++)prefetch(i)
  for(const [i,file] of files.entries()){
   if(i%12===0)progress('识别影像 '+(i+1)+' / '+files.length)
   let uid
   try{
-   const ds=await header(file)
+   const first=await pending.get(i)
+   pending.delete(i)
+   prefetch(i+ahead)
+   if(!first){skipped++;continue}
+   const ds=await header(file,first)
    uid=ds.string('x0020000e')
    const frames=readHeader(ds,file)
    if(!frames){skipped++;continue}
@@ -200,6 +218,15 @@ export async function decodeSeries(group,progress){
  const pixels=new Float32Array(plane*size[2])
  const sums=factor>1?new Float64Array(plane):null
  const weights=factor>1?new Uint32Array(plane):null
+ // Map one source slice once instead of dividing every voxel in a large
+ // sequence. Keep the same row-major accumulation order and edge weights.
+ const cells=factor>1?new Uint32Array(count):null
+ if(cells){
+  for(let y=0;y<height;y++){
+   const row=Math.floor(y/factor)*size[0]
+   for(let x=0;x<width;x++)cells[y*width+x]=row+Math.floor(x/factor)
+  }
+ }
  let current,ds,low=Infinity,high=-Infinity
  for(const [i,f] of frames.entries()){
   if(i%8===0)progress('解码切片 '+(i+1)+' / '+frames.length+(factor>1?' · 分块降采样 ×'+factor:''))
@@ -207,12 +234,12 @@ export async function decodeSeries(group,progress){
    current=f.file
    const large=current.size>256*1024*1024
    check(!large||['','.1','.2'].includes(f.format),'单个压缩文件超过 256 MB，请导出为分片序列')
-   ds=large?await header(current):dicom.parseDicom(new Uint8Array(await current.arrayBuffer()))
+   ds=large?await header(current):dicom.parseDicom(new Uint8Array(await readRange(current)))
   }
   const pixel=ds.elements.x7fe00010
   const offset=pixel.dataOffset+f.frame*count*2
   const raw=pixel.encapsulatedPixelData?await compressed(ds,pixel,f):current.size>256*1024*1024?
-   new Uint8Array(await current.slice(offset,offset+count*2).arrayBuffer()):ds.byteArray.subarray(offset,offset+count*2)
+   new Uint8Array(await readRange(current,offset,Math.min(current.size,offset+count*2))):ds.byteArray.subarray(offset,offset+count*2)
   check(raw.length===count*2,'第 '+(i+1)+' 层像素数据长度错误')
   const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
   const mask=2**f.stored-1,sign=2**(f.stored-1)
@@ -225,7 +252,7 @@ export async function decodeSeries(group,progress){
    }
    value=value*f.slope+f.intercept
    if(sums){
-    const cell=Math.floor(Math.floor(j/width)/factor)*size[0]+Math.floor((j%width)/factor)
+    const cell=cells[j]
     sums[cell]+=value
     weights[cell]++
    }else pixels[i*count+j]=value

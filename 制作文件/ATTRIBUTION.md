@@ -1,6 +1,6 @@
 # Anatomy data and application attribution
 
-The separate 47 adapted facial/masticatory meshes under `models/facial/` come from BodyParts3D 3.0 and retain **CC Attribution-Share Alike 2.1 Japan**. See [their full source, transformation, and license notice](models/facial/ATTRIBUTION.md). The CC BY 4.0 statement below applies to the 4.0 base and high-resolution assets, not these supplemental assets.
+The separate 47 adapted facial/masticatory meshes under `models/facial/` come from BodyParts3D 3.0 and retain **CC Attribution-Share Alike 2.1 Japan**. See [their full source, transformation, and license notice](https://github.com/zuxine/OMFAtlas/blob/b16921603542df3e2117fd8d1a446ee831ad15cf/public/models/facial/ATTRIBUTION.md). The CC BY 4.0 statement below applies to the 4.0 base and high-resolution assets, not these supplemental assets.
 
 BodyParts3D, © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0 International.
 

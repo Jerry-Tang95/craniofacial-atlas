@@ -1,7 +1,7 @@
 @font-face{font-family:Manrope;src:url(data:font/woff2;base64,/*FONT*/)}
 *{box-sizing:border-box} :root{--mint:#62e6ce;--muted:#9aaebe;--border:#ffffff19;--left:246px;--right:310px;color-scheme:dark}
-body{margin:0;background:#0e1722;color:#eff5f9;font:14px Manrope,"Microsoft YaHei","PingFang SC",sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
-button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:.18s;border-radius:8px;white-space:nowrap;padding:0}
+body{margin:0;background:#0e1722;color:#eff5f9;font:14px Manrope,"Microsoft YaHei","PingFang SC",sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s;border-radius:8px;white-space:nowrap;padding:0}
 button:hover{background:#ffffff0b;color:white}button:focus-visible{outline:2px solid var(--mint)}button:disabled{opacity:.35;cursor:default}
 svg{flex-shrink:0;vertical-align:middle}.lucide{width:18px;height:18px;stroke-width:1.65}
 header,footer{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;background:#111b27;border-bottom:1px solid var(--border)}
@@ -18,7 +18,7 @@ main:before{content:'';position:absolute;inset:0;background:radial-gradient(#c5d
 canvas{position:absolute;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
 #hint{position:absolute;left:calc(50% - 30px);transform:translateX(-50%);top:23px;color:#a1b5c6;gap:8px;font-size:12px;pointer-events:none;white-space:nowrap}
 #hint svg{width:15px}
-.panel,#dock,#mobile{position:absolute;background:#121f2de8;border:1px solid #ffffff1c;box-shadow:0 12px 40px #080e1726;border-radius:18px;backdrop-filter:blur(12px)}
+.panel,#dock,#mobile{position:absolute;background:#13212ff5;border:1px solid #ffffff1c;box-shadow:0 12px 40px #080e1726;border-radius:18px}
 .panel{top:26px;max-height:calc(100% - 52px);overflow:auto;scrollbar-width:thin;scrollbar-color:#364957 transparent}
 #left{width:var(--left);left:24px;padding:20px 15px 19px}
 #right{width:var(--right);right:24px;padding:23px}
@@ -65,12 +65,12 @@ p{color:#c1d0dd;line-height:1.85;font-size:14px;margin-top:17px}
 .related svg:last-child{margin-left:auto;color:#8ca4b6;width:15px}
 .related svg:first-child{color:var(--mint)}
 #pins{position:absolute;inset:0;pointer-events:none}
-.pin{position:absolute;display:flex;align-items:center;pointer-events:none;transform:translateY(-50%)}
+.pin{position:absolute;display:flex;top:0;left:0;width:max-content;align-items:center;pointer-events:none}
 .pin button{pointer-events:auto;background:#142431e8;font-size:12px;border:1px solid #93acbf55;border-radius:7px;box-shadow:0 4px 10px #0a111f27;padding:6px 11px;color:#e7f0f7}
 .pin button:hover,.pin.active button{color:var(--mint);border-color:#62e6ce7d}
 .pin:before{content:'';position:absolute;width:7px;height:7px;left:-4px;background:var(--mint);box-shadow:0 0 0 4px #62e6ce36;border-radius:50%}
 .pin span{height:1px;background:#8dd4cebb}
-.pin.flip{flex-direction:row-reverse;transform:translate(-100%,-50%)}.pin.flip:before{left:auto;right:-4px}
+.pin.flip{flex-direction:row-reverse}.pin.flip:before{left:auto;right:-4px}
 .pin.gold:before{background:#ffce5e;box-shadow:0 0 0 4px #ffce5e33}.pin.gold span{background:#ffc555aa}
 .tabs{display:flex;gap:4px;margin:0 0 16px;border-radius:10px;padding:4px;background:#0b1621}
 .tabs button{flex:1;padding:8px 3px;font-size:12px;color:#adc1d1}.tabs .on{background:#244044;color:var(--mint)}
@@ -90,7 +90,7 @@ p{color:#c1d0dd;line-height:1.85;font-size:14px;margin-top:17px}
  .jawDemo #right .steps{margin:6px 0}
  .jawDemo #right .movement{margin-bottom:10px}
  .jawDemo #right.open~#dock{display:none}
- .jawDemo #stage:has(~#right.open) #view,.jawDemo #stage:has(~#right.open) #pins{transform:translateY(-22%)}
+
 }
 .steps{display:flex;gap:6px;margin:21px 0 16px}.steps button{flex:1;height:16px;position:relative}
 .steps button:after{content:'';height:4px;width:100%;border-radius:3px;background:#394d5d}.steps button.on:after{background:var(--mint)}
@@ -176,8 +176,8 @@ details .movement{margin-bottom:10px}
  .chinMode #right #chinOptions{margin-bottom:6px}
  .chinMode #right #chinGhost{margin-bottom:4px}
  .chinMode #right.open~#dock{display:none}
- .chinMode #stage:has(~#right.open) #view{transform:translateY(-22%)}
- .chinMode #stage:has(~#right.open) #pins{transform:translateY(-22%)}
+
+
 }
 #photoRanges label{margin-bottom:12px}
 @media(max-width:960px){.panel{z-index:3}#mobile{z-index:4}#compareLabels.vertical b+b{top:46%}#compareLabels.vertical b{left:14%;padding:6px 10px}}

@@ -5,7 +5,7 @@
  </header>
  <section id="ctImport">
   <h2>导入头颅或颌面 CT</h2>
-  <p>选择完整的 DICOM 序列。单个多帧文件可直接打开，压缩包请先解压。</p>
+  <p>选择完整的 DICOM 序列，或将整组影像文件拖到这里。单个多帧文件可直接打开，压缩包请先解压。</p>
   <div class="ctRow">
    <button class="ctPrimary" id="ctFolder">选择文件夹</button><button id="ctFiles">选择文件</button>
    <input id="ctDir" hidden type="file" webkitdirectory multiple>
@@ -15,6 +15,20 @@
   <p>影像只在本机内存中处理。选定新影像后，系统会清除上一套影像及调整记录。</p>
  </section>
  <div id="ctWork" hidden>
+  <section id="ctStage">
+   <div id="ctBuildError" hidden><strong></strong><p>在「影像与重建」中检查阈值和精度，再点击「重新生成」。也可以更换完整序列。</p></div>
+   <canvas id="ctCanvas" tabindex="0" aria-label="术前术后同步对比，方向键旋转，加减键缩放"></canvas>
+   <div id="ctCursor" hidden aria-hidden="true"></div>
+   <div id="ctCompare"><b>术前 · 原始 CT</b><b>术后 · 模拟示意</b></div>
+   <button id="ctExpand" aria-pressed="false" title="展开或收起对比视图">放大对比</button>
+   <div id="ctViews" class="ctRow">
+    <button data-ct-view="front">正面</button><button data-ct-view="left">左侧</button>
+    <button data-ct-view="right">右侧</button><button data-ct-view="oblique">斜侧</button>
+    <button id="ctZoomOut" aria-label="同步缩小" title="缩小（−）">−</button><button id="ctZoomIn" aria-label="同步放大" title="放大（+）">+</button>
+    <button id="ctOverview" title="恢复整体视角（R）">复位</button>
+   </div>
+  </section>
+  <div id="ctPanels">
   <section id="ctCases">
    <h3>模拟场景</h3>
    <div id="ctScenarios">
@@ -36,15 +50,8 @@
     <label><input type="checkbox" id="ctFilter" checked>隐藏小型游离区域</label>
     <select id="ctQuality" aria-label="重建精度"><option value="1.3">快速预览</option><option value=".8" selected>标准</option><option value=".45">精细</option></select>
     <button id="ctRebuild">重新生成</button>
+    <p>重建会保留场景参数，清除已做的局部擦除。</p>
    </details>
-  </section>
-  <section id="ctStage">
-   <canvas id="ctCanvas" aria-label="术前术后三维同步对比"></canvas>
-   <div id="ctCompare"><b>术前 · 原始 CT</b><b>术后 · 模拟示意</b></div>
-   <div id="ctViews" class="ctRow">
-    <button data-ct-view="front">正面</button><button data-ct-view="left">左侧</button>
-    <button data-ct-view="right">右侧</button><button data-ct-view="oblique">斜侧</button><button id="ctOverview">复位</button>
-   </div>
   </section>
   <section id="ctControls">
    <h2 id="ctTitle"></h2>
@@ -61,7 +68,7 @@
     <label class="ctAmount">调整进度 <output id="ctPercent">50%</output>
      <input type="range" min="0" max="200" id="ctAmount" value="50">
     </label>
-    <div class="ctEnds"><span>0% 关闭</span><button id="ctReference">50% 参考</button><span>200% 上限</span></div>
+    <div class="ctEnds"><button data-progress="0">0% 关闭</button><button id="ctReference" data-progress="50">50% 参考</button><button data-progress="100">100%</button><button data-progress="200">200%</button></div>
     <div id="ctAngleGuide" hidden>
      <p id="ctAngleText"></p>
      <div class="ctRow" id="ctCutTools"><button id="ctCutPreview" aria-pressed="false">显示分离骨块</button></div>
@@ -75,12 +82,14 @@
      <label class="ctSlider">笔刷半径<input type="range" min="6" max="36" value="18" id="ctRadius"><output id="ctSize">18 mm</output></label>
      <button id="ctClearBrush">清除擦除</button>
     </div>
-    <p id="ctHint">在右侧模型上涂抹，局部减弱形变。</p>
+    <p id="ctHint" role="status">在右侧模型上涂抹，局部减弱形变。</p>
     </div>
     <button id="ctPlay" class="ctPrimary">播放术前术后变化</button>
     <button id="ctRestore">重置当前场景</button>
+    <p id="ctHigh" hidden>部分进度超过 100%，局部轮廓可能拉伸。可调回 100% 对照。</p>
    </fieldset>
   </section>
+  </div>
  </div>
  <div id="ctStatus" role="status"></div>
  <footer>教学示意 · 切线和轮廓仅用于演示，不能确定个人截骨位置或预测真实术后效果。</footer>

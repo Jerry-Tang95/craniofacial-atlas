@@ -1,5 +1,6 @@
 import * as T from 'three'
-const scenarios=[
+import {updateBounds,updateNormals} from './mesh-math.js'
+export const scenarios=[
  ['高颧骨与外扩颧弓','正面观察面中部宽度，转到斜侧面看颧骨的突出程度。',[100,0,0,0],0],
  ['宽下颌角','侧面看弧形截骨，正面看下颌角宽度。切换骨骼层可对照切除的骨块。',[0,100,0,0],0],
  ['双颌前突','上下牙列同时向前，上下唇随之突出。侧面更容易观察。',[0,0,95,90],1],
@@ -36,18 +37,34 @@ function angleSkin(x,y,z,width,progress,extra,wideAngle){
 function polishBand(source,pieces){
  const pos=source.attributes.position
  const weights=new Float32Array(pos.count)
- const edge=pieces.flatMap(({base})=>{
+ // The profile is zero beyond 5 mm. Query just the 27 neighboring
+ // cells instead of comparing every jaw vertex with every fragment.
+ const cells=new Map(),cell=x=>Math.floor(x/5)
+ const key=(x,y,z)=>(x*1024+y)*1024+z
+ for(const {base} of pieces){
   const p=base.attributes.position
-  return Array.from({length:p.count},(_,i)=>new T.Vector3().fromBufferAttribute(p,i))
- })
- const point=new T.Vector3()
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+   const id=key(cell(x),cell(y),cell(z))
+   if(!cells.has(id))cells.set(id,[])
+   cells.get(id).push(x,y,z)
+  }
+ }
  for(let i=0;i<pos.count;i++){
-  point.fromBufferAttribute(pos,i)
-  if(Math.abs(point.x)<30||point.y>50||point.z>40)continue
-  let nearest=Infinity
-  for(const vertex of edge)nearest=Math.min(nearest,point.distanceToSquared(vertex))
+  const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i)
+  if(Math.abs(x)<30||y>50||z>40)continue
+  const a=cell(x),b=cell(y),c=cell(z)
+  let nearest=25
+  for(let u=a-1;u<=a+1;u++)for(let v=b-1;v<=b+1;v++)for(let w=c-1;w<=c+1;w++){
+   const bin=cells.get(key(u,v,w))
+   if(!bin)continue
+   for(let j=0;j<bin.length;j+=3){
+    const dx=x-bin[j],dy=y-bin[j+1],dz=z-bin[j+2]
+    nearest=Math.min(nearest,dx*dx+dy*dy+dz*dz)
+   }
+  }
   const distance=Math.sqrt(nearest)
-  weights[i]=ramp(distance,0,1.5)*(1-ramp(distance,2,5))*ramp(Math.abs(point.x),30,43)
+  weights[i]=ramp(distance,0,1.5)*(1-ramp(distance,2,5))*ramp(Math.abs(x),30,43)
  }
  return weights
 }
@@ -124,7 +141,7 @@ function makeEar(side){
  geo.computeVertexNormals()
  return geo
 }
-export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,orient,dirty,closePanels,mobile}){
+export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,materials,icons,orient,dirty,closePanels,mobile}){
  const root=new T.Group()
  root.visible=false
  scene.add(root)
@@ -176,8 +193,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  for(const id of Object.keys(byId)){
   if(!/^\d+$/.test(id)||id==='2812'||id==='2814')continue
   const ref=byId[id],skin=skinIds.includes(id)
-  const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):ref.material.clone()
-  if(!skin){mat.onBeforeCompile=ref.material.onBeforeCompile;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
+  const mat=skin?(id==='2810'?skinMat:new T.MeshStandardMaterial({color:colors[id],roughness:+id<1500?.3:.7,side:T.DoubleSide})):materials[ref.userData.key].clone()
+  if(!skin){mat.onBeforeCompile=materials[ref.userData.key].onBeforeCompile;mat.opacity=1;mat.vertexColors=!!ref.geometry.attributes.color;mat.transparent=false;mat.depthWrite=true;mat.side=T.DoubleSide}
   if(id==='2813'){
    mat.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 scalp;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n scalp=position;')
@@ -217,9 +234,9 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    return mesh
   })
   const point=ref.geometry.attributes.position
-  const weights=new Float32Array(point.count*4)
-  const tint=new Float32Array(point.count*3)
-  for(let i=0;i<point.count;i++){
+  const weights=skin?new Float32Array(point.count*4):null
+  const tint=id==='2810'?new Float32Array(point.count*3):null
+  if(skin)for(let i=0;i<point.count;i++){
    const x=Math.abs(point.getX(i)),y=point.getY(i),z=point.getZ(i)
    weights.set([ramp(x,27,68)*gauss(y-78,29)*ramp(z,-15,30),gauss(y-43,17)*ramp(z,39,79)*gauss(x,39),ramp(48-y,0,27)*ramp(z,15,69)*gauss(x,56),gauss(y-36,18)*ramp(z,52,80)],i*4)
    if(id==='2810'){
@@ -246,7 +263,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   })
   nodes.push({id,items,ref,weights,skin})
  }
- let preset=0,values=[...scenarios[0][2],0],amount=reference,display=0,brush=false,history=[]
+ let preset=0,values=[...scenarios[0][2],0,0,0],amount=reference,display=0,brush=false,history=[]
  let showGum=false,showCut=false
  const jaw=nodes.find(n=>n.id==='3289')
  const intact=jaw.items.map(item=>item.geometry)
@@ -285,7 +302,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const extra=angleExtra(progress)
   const steps=extra?6+(maxAngleLevel-6)*extra:8*progress*(2-progress)
   const level=Math.round(width*steps)
-  const cut=angleCut(level)
+  const cut=display===1?angleCut(level):null
   for(let side=0;side<2;side++){
    const item=jaw.items[side]
    item.geometry=side&&cut?cut.geometry:width?wideItems[side]:intact[side]
@@ -302,8 +319,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
      out.setXYZ(i,x+angleOffset(x,y,z,width),y,z)
     }
     out.needsUpdate=true
-    mesh.geometry.computeVertexNormals()
-    mesh.geometry.computeBoundingSphere()
+    updateNormals(mesh.geometry)
+    updateBounds(mesh.geometry)
    }
   }
   if($('showCut')){
@@ -329,7 +346,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  const cursor=document.createElement('div')
  cursor.id='brushCursor'
  $('stage').appendChild(cursor)
- const canvas=renderer.domElement
+ const canvas=$('view')
  function updateBrush(){
   const tint=skin.items[1].geometry.attributes.color
   for(let i=0;i<mask.length;i++){
@@ -338,9 +355,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    tint.setXYZ(i,originalTint[j]*(1-a),originalTint[j+1]*(1-a)+a*1.1,originalTint[j+2]*(1-a)+a*1.4)
   }
   tint.needsUpdate=true
-  const depth=Math.max(...mask)
+  let depth=0
+  for(const value of mask)depth=Math.max(depth,value)
   if($('brushDepth'))$('brushDepth').textContent=depth.toFixed(1)+' mm'
   if($('undo'))$('undo').disabled=!history.length
+  $('quickUndo').disabled=!history.length
   if($('clearBrush'))$('clearBrush').disabled=!depth
   dirty()
  }
@@ -395,7 +414,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
  }
  function update(){
   for(const pair of ears)for(const ear of pair)ear.visible=display===0
-  const shape=values.join(',')
+  const shape=preset+':'+values.join(',')
   // In the combined scene the jaw flare is a starting shape, like the
   // other six sliders. Only the dedicated cut uses the widened mesh.
   const combined=preset===6
@@ -480,16 +499,24 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
     }
     buf.needsUpdate=true
     // Preserve angle-weighted normals at the thin triangles bordering the cut.
-    if(id!=='3289'||cutWidth!==1)g.computeVertexNormals()
-    g.computeBoundingSphere()
-    g.computeBoundingBox()
+    if(id!=='3289'||cutWidth!==1)updateNormals(g)
+    updateBounds(g)
    }
   }
   measure(cut)
   dirty()
  }
+ let activePointer=null,stroke=null
+ $('quickUndo').onclick=()=>$('undo')?.click()
+ $('endBrush').onclick=()=>{if(brush)paint(false)}
  function paint(on){
   brush=on
+  if(!on){
+   if(activePointer!==null&&canvas.hasPointerCapture(activePointer))canvas.releasePointerCapture(activePointer)
+   activePointer=stroke=null
+  }
+  $('tools').classList.toggle('brushing',on)
+  $('brush')?.setAttribute('aria-pressed',on)
   orbit.enabled=!brush
   canvas.classList.toggle('painting',brush)
   cursor.style.display='none'
@@ -508,6 +535,11 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   }
   $('scenes').insertAdjacentHTML('afterbegin','<button id="openPhotos">'+icon('scan-face')+'导入三视图'+icon('chevron-right')+'</button>')
   const slider=$('amount')
+  slider.setAttribute('aria-label','调整进度')
+  for(const field of $('adjust').querySelectorAll('[data-param]')){
+   field.setAttribute('aria-label',parameters[+field.dataset.param])
+   field.style.setProperty('--p',(field.value-field.min)*100/(field.max-field.min)+'%')
+  }
   if(preset===7){
    $('adjust').querySelector('details').hidden=true
    const choices=[['forward','前移'],['back','后移'],['short','缩短'],['long','延长']]
@@ -517,7 +549,8 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   slider.nextElementSibling.innerHTML='<span>术前</span><button id="reference" title="回到参考轮廓">50% 参考</button><span>进一步调整</span>'
   $('amountText').classList.toggle('extra',amount>reference)
   $('adjust').querySelector('.simnote').outerHTML='<div id="brushTip" class="simnote"></div><div id="brushOptions" hidden><div class="movement"><div>笔刷大小<span id="radiusText">'+radius+'</span></div><input id="radius" type="range" min="16" max="48" value="'+radius+'"></div><div class="movement"><div>擦除力度<span id="strengthText">'+intensity+'</span></div><input id="strength" type="range" min="1" max="9" value="'+intensity+'"></div></div><div id="brushResult"><span>局部最大内收 <b id="brushDepth">0.0 mm</b></span><button id="clearBrush">清除</button></div>'
-  icons()
+  $('radius').setAttribute('aria-label','笔刷大小')
+  $('strength').setAttribute('aria-label','擦除力度')
   paint(brush)
   $('undo').disabled=!history.length
   $('adjust').querySelector('.movement').insertAdjacentHTML('afterend','<div id="measure"></div>')
@@ -598,6 +631,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    const i=+e.target.dataset.param
    values[i]=+e.target.value
    $('value'+i).textContent=values[i]
+   e.target.style.setProperty('--p',(e.target.value-e.target.min)*100/(e.target.max-e.target.min)+'%')
    update()
   }
  }
@@ -617,7 +651,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   if(id==='brush'){
    playing=0
    paint(!brush)
-  if(brush&&mobile())closePanels()
+   if(brush&&mobile())closePanels()
   }
   if(id==='undo'&&history.length){
    const old=history.pop()
@@ -640,11 +674,10 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    dirty()
   }
  }
- let down=false,stroke=null
  function saveStroke(){
   history.push(mask.slice())
   if(history.length>30)history.shift()
-  return history.at(-1)
+  return history[history.length-1]
  }
  function stamp(e){
   const rect=canvas.getBoundingClientRect()
@@ -659,7 +692,7 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   const local=hit&&mesh.worldToLocal(hit.point)
   const valid=local&&local.y>=-5&&local.y<100&&local.z>0
   cursor.style.display=valid?'block':'none'
-  if(!valid||!down)return
+  if(!valid||activePointer!==e.pointerId)return
   if(!stroke)stroke=saveStroke()
   const v=mesh.geometry.attributes.position
   for(let i=0;i<v.count;i++){
@@ -673,22 +706,24 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
   update()
  }
  canvas.addEventListener('pointerdown',e=>{
-  if(!brush||!root.visible)return
-  down=true
+  if(!brush||!root.visible||!e.isPrimary||e.button!==0||activePointer!==null)return
+  activePointer=e.pointerId
   stroke=null
   canvas.setPointerCapture(e.pointerId)
   stamp(e)
  })
- canvas.addEventListener('pointermove',e=>{if(brush&&root.visible)stamp(e)})
+ canvas.addEventListener('pointermove',e=>{if(brush&&root.visible&&e.isPrimary)stamp(e)})
  canvas.addEventListener('pointerleave',()=>cursor.style.display='none')
- canvas.addEventListener('pointerup',()=>down=false)
- canvas.addEventListener('pointercancel',()=>down=false)
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
+  if(activePointer===e.pointerId)activePointer=stroke=null
+ })
  function render(){
   if(playing){
    const t=Math.min(1,(performance.now()-playing)/3000)
-   change(Math.round(t*playEnd))
+   const value=Math.round(t*playEnd)
+   if(amount!==value)change(value)
    if(t>=1)playing=0
-   else requestAnimationFrame(dirty)
+   else dirty()
   }
   const w=canvas.clientWidth,h=canvas.clientHeight
   const vert=mobile()&&w/h<.85
@@ -704,12 +739,27 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,icons,
    if(focusChin)head.position.add(new T.Vector3(0,76,-40))
   })
   if(display===2)heads.forEach(h=>h.position.add(new T.Vector3(0,67,-48)))
-  if(vert)heads.forEach(h=>h.position.y+=28)
+  if(vert)heads.forEach(h=>h.position.y+=4)
   const label=$('compareLabels')
   label.classList.toggle('vertical',vert)
   label.style.left=canvas.offsetLeft+'px'
   label.style.width=w+'px'
+  label.style.height=h+'px'
+  label.style.top=canvas.parentElement.offsetTop+'px'
   renderer.render(scene,camera)
  }
- return {root,show(){paint(false);panel();update()},render,stop(){paint(false);playing=0},chin(direction){chinDirection=direction;select(7)}}
+ function capture(){
+  return {preset,values:[...values],amount,display,showGum,showCut,chinDirection,mask:mask.slice()}
+ }
+ function restore(saved){
+  playing=0
+  history=[]
+  ;({preset,amount,display,showGum,showCut,chinDirection}=saved)
+  values=[...saved.values]
+  mask.set(saved.mask)
+  panel()
+  update()
+ }
+ function title(){return scenarios[preset][0]+' · '+['外观','骨骼','牙列'][display]+' '+amount+'%'}
+ return {root,capture,restore,title,select,resume(elapsed,pausedAt){if(playing&&playing<=pausedAt)playing+=elapsed},show(){paint(false);panel();update()},render,stop(){paint(false);playing=0},chin(direction){chinDirection=direction;select(7)}}
 }
