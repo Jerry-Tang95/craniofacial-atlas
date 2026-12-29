@@ -10,6 +10,23 @@
 #startup.failed:before{display:none}
 #startup button,#saveView{padding:11px 16px;background:var(--mint);color:#102831;font-weight:650}
 @keyframes spin{to{transform:rotate(360deg)}}
+#toggleTools{gap:6px;align-self:stretch}
+#toggleTools span{display:inline}
+#toggleTools[aria-expanded=true] .lucide-eye,
+#toggleTools[aria-expanded=false] .lucide-eye-off{display:none}
+#toggleTools[aria-expanded=false]{color:var(--mint);box-shadow:inset 0 0 0 1px #62e6ce4a}
+@media(min-width:821px) and (max-width:1560px){
+ body>header .actions{gap:6px}
+}
+@media(min-width:1321px) and (max-width:1560px){
+ body>header nav button{padding-inline:18px}
+}
+@media(max-width:1439px){
+ #help span{display:none}
+}
+@media(max-width:389px),(min-width:461px) and (max-width:710px) and (max-height:540px){
+ #toggleTools span{display:none}
+}
 #tools{display:flex;position:absolute;top:19px;left:calc(50% - 32px);transform:translateX(-50%);background:#101e2bd9;border:1px solid #9cbcd32b;box-shadow:0 4px 16px #06142128;border-radius:12px;padding:4px;gap:2px}
 #tools button{padding:8px 11px;color:#cee0eb;font-size:13px;gap:6px;min-height:34px}
 #tools button:hover,#tools [aria-pressed=true],#tools #find{background:#213f47;color:var(--mint)}
@@ -18,7 +35,11 @@
 .focused #tools.brushing .brushAction{display:flex}
 #tools #quickUndo:disabled{opacity:.45}
 #tools #endBrush{background:#213f47;color:var(--mint)}
+.toolsHidden #tools,.toolsHidden #dock{display:none}
+/* Keep the contextual undo and exit actions reachable without the side panel. */
+.focused #tools.brushing{display:flex}
 @media(max-width:960px){
+ main:not(.hasPanel) #tools.brushing{display:flex}
  #tools.brushing button:not(.brushAction){display:none}
  #tools.brushing .brushAction{display:flex;min-height:36px}
 }
@@ -89,6 +110,9 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  #dock [id]{min-width:34px}
  #mobile button{min-height:38px}
  #stage,#compareLabels{top:52px;bottom:124px}
+ .toolsHidden #stage{bottom:64px}
+ .toolsHidden #stage:not(:has(.painting)){top:0}
+ .toolsHidden.focused #stage{bottom:0}
  #compareLabels b{top:3%;font-size:12px;padding:5px 9px}
  #compareLabels.vertical b{top:3%;left:15%}
  #compareLabels.vertical b+b{top:51%}
@@ -136,6 +160,7 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  body>header .actions{margin-left:6px}
  body>footer{display:none}
  #stage{top:0;bottom:59px}
+ .toolsHidden #stage{bottom:0}
  #tools{flex-direction:column;left:6px;transform:none;top:6px}
  #tools button{min-height:31px;padding:6px}
  #dock{bottom:6px;left:34%;padding:3px}

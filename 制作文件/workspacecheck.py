@@ -190,6 +190,19 @@ with sync_playwright() as pw:
     assert not p.locator('#left').is_visible()
     p.keyboard.press('Escape')
     assert p.locator('#left').is_visible()
+    p.locator('#zoomIn').focus()
+    p.keyboard.press('h')
+    assert p.is_hidden('#tools') and p.is_hidden('#dock')
+    assert p.is_visible('#left') and p.is_visible('#right')
+    assert p.get_attribute('#toggleTools','aria-expanded')=='false'
+    assert p.evaluate("document.activeElement.id==='toggleTools'")
+    p.keyboard.press('f')
+    assert p.is_hidden('#left') and p.is_hidden('#dock')
+    p.keyboard.press('Escape')
+    assert p.is_visible('#left') and p.is_hidden('#tools')
+    click('#toggleTools')
+    assert p.get_attribute('#toggleTools','aria-expanded')=='true'
+    assert p.is_visible('#tools') and p.is_visible('#dock')
     click('#zoomIn')
     assert not np.array_equal(original, canvas())
     p.keyboard.press('r')
@@ -287,6 +300,11 @@ with sync_playwright() as pw:
             const el=document.querySelector(s),r=el.getBoundingClientRect()
             return r.left>=-1&&r.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1
         })"""), ('toolbar overflow',width)
+        assert p.evaluate("""()=>{
+            const nav=document.querySelector('#nav').getBoundingClientRect()
+            const actions=document.querySelector('.actions').getBoundingClientRect()
+            return actions.bottom<=nav.top || nav.right<=actions.left
+        }"""), ('header controls overlap',width)
         if width <= 960:
             assert p.evaluate("""()=>{
                 const a=document.querySelector('#dock').getBoundingClientRect()
@@ -403,10 +421,16 @@ with sync_playwright() as pw:
         assert p.inner_text('#info h1')=='右上第一前磨牙'
         p.locator('#nav [data-mode="4"]').tap()
         if args.site:loaded(p)
+        height=p.locator('#view').bounding_box()['height']
+        p.locator('#toggleTools').tap()
+        p.wait_for_function('height=>document.getElementById("view").clientHeight>height',arg=height)
+        assert p.is_hidden('#tools') and p.is_hidden('#dock')
         p.locator('#showInfo').tap()
         p.locator('#brush').tap()
         assert p.is_visible('#endBrush') and p.is_disabled('#quickUndo') and p.is_hidden('#adjust')
         p.locator('#endBrush').tap()
+        assert p.is_hidden('#tools') and p.is_hidden('#dock')
+        p.locator('#toggleTools').tap()
         assert p.is_hidden('#endBrush') and p.is_visible('#find')
         p.close()
         print('emulated single-touch drag, pinch zoom and tap passed')

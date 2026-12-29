@@ -17,7 +17,10 @@ function createFinder({parts,locate,setMode,openPhotos,scenarios,openScenario}){
  function close(){
   dialog.close()
   // WebKit can keep keyboard focus on the closed search input for a frame.
-  if(dialog.contains(document.activeElement))$('find').focus({preventScroll:true})
+  if(dialog.contains(document.activeElement)){
+   const target=$('find').getClientRects().length?$('find'):$('toggleTools')
+   target.focus({preventScroll:true})
+  }
  }
  const catalog=[]
  function add(title,category,keywords,run){
@@ -152,7 +155,36 @@ function createLibrary({canvas,capture,restore,title}){
  $('snapshot').onclick=()=>teachingImage(canvas,title(),notify)
 }
 
+function setupToolbars({closePanels,dimensions}){
+ const toggle=$('toggleTools')
+ const preference='craniofacial-atlas:hide-toolbars'
+ // Storage may be blocked for a local file or a private browser window.
+ let hidden=false
+ try{hidden=localStorage.getItem(preference)==='1'}catch{}
+ function update(){
+  document.body.classList.toggle('toolsHidden',hidden)
+  const action=hidden?'显示工具栏':'隐藏工具栏'
+  toggle.querySelector('span').textContent=action
+  toggle.title=action+'（H）'
+  toggle.setAttribute('aria-label',action)
+  toggle.setAttribute('aria-expanded',String(!hidden))
+ }
+ update()
+ toggle.onclick=()=>{
+  hidden=!hidden
+  if(hidden&&document.activeElement?.closest('#tools,#dock'))toggle.focus({preventScroll:true})
+  if(!hidden)closePanels()
+  update()
+  dimensions()
+  try{
+   if(hidden)localStorage.setItem(preference,'1')
+   else localStorage.removeItem(preference)
+  }catch{}
+ }
+}
+
 export function createTools(options){
+ setupToolbars(options)
  createFinder(options)
  createLibrary(options)
  for(const el of document.querySelectorAll('[data-dismiss]'))el.onclick=()=>el.closest('dialog').close()
@@ -191,7 +223,7 @@ export function createTools(options){
   // has already closed. Keep native editing shortcuts in visible controls.
   if(e.target.matches('input,textarea,select,[contenteditable]')&&!e.target.closest('dialog:not([open])')&&e.target.getClientRects().length)return
   const key=e.key.toLowerCase()
-  const shortcut={'/':'find','f':'focusView','r':'reset','?':'help','+':'zoomIn','=':'zoomIn','-':'zoomOut','[':'prev',']':'next'}[key]
+  const shortcut={'/':'find','f':'focusView','h':'toggleTools','r':'reset','?':'help','+':'zoomIn','=':'zoomIn','-':'zoomOut','[':'prev',']':'next'}[key]
   if(key==='escape'){
    if(document.querySelector('.panel.open'))options.closePanels()
    else if(document.body.classList.contains('focused'))focus.click()
