@@ -114,6 +114,8 @@ with sync_playwright() as pw:
         raise AssertionError('render loop did not settle')
     print(args.browser, browser.version, 'idle passed')
     unique_ids()
+    logo=p.get_by_role('img',name='广大医院 · 口腔颌面外科')
+    assert logo.evaluate("img=>img.complete && img.naturalWidth>0 && img.src.startsWith('data:image/png;base64,')")
     original = canvas()
     assert original.std() > 20
     click('#help')
@@ -292,7 +294,7 @@ with sync_playwright() as pw:
     assert p.locator('#photoUndo').is_disabled() and p.locator('#photoAll').is_disabled()
     click('#photoExit')
     print('photo undo, redo, keyboard calibration and combined PNG passed')
-    for width, height in [(320, 480), (320, 640), (390, 844), (568, 320), (844, 390), (768, 1024), (960, 700), (961, 720), (1024, 768), (1280, 720), (1366, 768)]:
+    for width, height in [(320, 480), (320, 640), (390, 844), (461, 320), (568, 320), (650, 360), (844, 390), (768, 1024), (960, 700), (961, 720), (1024, 768), (1164, 740), (1280, 720), (1321, 800), (1366, 768)]:
         p.set_viewport_size({'width': width, 'height': height})
         click('#nav [data-mode="4"]')
         p.wait_for_timeout(400)
@@ -300,10 +302,14 @@ with sync_playwright() as pw:
             const el=document.querySelector(s),r=el.getBoundingClientRect()
             return r.left>=-1&&r.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1
         })"""), ('toolbar overflow',width)
-        assert p.evaluate("""()=>{
+        assert logo.evaluate("""img=>{
+            const logo=img.getBoundingClientRect()
+            const brand=img.parentElement.getBoundingClientRect()
             const nav=document.querySelector('#nav').getBoundingClientRect()
             const actions=document.querySelector('.actions').getBoundingClientRect()
-            return actions.bottom<=nav.top || nav.right<=actions.left
+            return logo.width>0 && logo.height>0 && logo.left>=0 && logo.top>=0
+                && brand.right<=actions.left && (brand.bottom<=nav.top || brand.right<=nav.left)
+                && (actions.bottom<=nav.top || nav.right<=actions.left)
         }"""), ('header controls overlap',width)
         if width <= 960:
             assert p.evaluate("""()=>{

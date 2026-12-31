@@ -79,8 +79,7 @@
 #ct footer{height:auto;min-height:32px;padding:5px 14px;color:#afc1d0;font-size:12px;justify-content:center;text-align:center}
 @media(max-width:1320px){#ctOpen{padding:8px}.actions{gap:3px}.actions span{display:none}}
 @media(min-width:821px) and (max-width:1320px){
-body>header{padding-inline:14px;gap:8px}
-body>header nav{position:static;transform:none}
+body>header{padding-inline:14px}
 body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 .actions button{padding:6px}
 }

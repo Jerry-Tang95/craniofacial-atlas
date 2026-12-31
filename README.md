@@ -172,6 +172,7 @@ Get-FileHash -LiteralPath '颌面图谱.html','../颌面图谱.html'
 | 文件 | 用途 |
 | --- | --- |
 | `entry.js`、`page.html`、`style.css` | 启动、浏览器能力检查、页面结构和响应式布局 |
+| `brand/guangda-omfs.png`、`brand/atlas.svg` | 广大医院口腔颌面外科页眉标识和图谱标签页图标，构建时内嵌到交付页 |
 | `surface.js` | 三维画布的显示与尺寸变化兼容处理，处理 Windows WebKit 重设绘图缓冲区后画面消失的问题 |
 | `lesson.mjs`、`reader.js`、`lesson.css` | 从中文内容生成静态讲义、全文查找和打印 |
 | `tools.js`、`tools.css`、`capture.js` | 查找、快捷键、专注、收藏和 PNG 导出 |

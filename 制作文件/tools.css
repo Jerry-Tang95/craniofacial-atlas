@@ -24,8 +24,13 @@
 @media(max-width:1439px){
  #help span{display:none}
 }
-@media(max-width:389px),(min-width:461px) and (max-width:710px) and (max-height:540px){
+@media(max-width:460px),(min-width:821px) and (max-width:889px) and (min-height:541px),(max-width:820px) and (max-height:540px){
  #toggleTools span{display:none}
+}
+@media(max-width:359px){
+ body>header{padding-inline:8px;gap:4px}
+ body>header .actions{gap:1px}
+ body>header .actions button{padding-inline:6px}
 }
 #tools{display:flex;position:absolute;top:19px;left:calc(50% - 32px);transform:translateX(-50%);background:#101e2bd9;border:1px solid #9cbcd32b;box-shadow:0 4px 16px #06142128;border-radius:12px;padding:4px;gap:2px}
 #tools button{padding:8px 11px;color:#cee0eb;font-size:13px;gap:6px;min-height:34px}
@@ -153,11 +158,11 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  #hits small{font-size:11px}
 }
 @media(max-height:540px) and (min-width:461px) and (max-width:960px){
- body>header{height:52px;align-items:center;padding:0 8px}
- body>header .brand{display:none}
- body>header nav{position:static;transform:none;width:auto;flex:1;justify-content:space-around}
+ body>header{height:52px;align-items:center;padding:0 8px;gap:6px}
+ body>header .brand b{display:none}
+ body>header .brand img{width:min(23vw,200px)}
+ body>header nav{position:static;transform:none;width:auto;flex:1 0 auto;justify-content:space-around}
  body>header nav button{padding:7px 2px;font-size:11px}
- body>header .actions{margin-left:6px}
  body>footer{display:none}
  #stage{top:0;bottom:59px}
  .toolsHidden #stage{bottom:0}
@@ -177,9 +182,16 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  body>header{height:98px;padding-top:6px}
  body>header nav{bottom:4px}
 }
-@media(max-height:540px) and (min-width:461px) and (max-width:600px){
+@media(max-height:540px) and (min-width:461px) and (max-width:789px){
  #nav button span{display:none}
- body>header .brand,body>header .actions #full{display:none}
+}
+@media(max-height:540px) and (min-width:461px) and (max-width:649px){
+ /* Only the circular seal fits alongside the six modes on a short phone. */
+ body>header{gap:4px}
+ body>header .brand img{width:28px;height:35px;object-fit:cover;object-position:left;transform:translateZ(0)}
+}
+@media(max-height:540px) and (min-width:461px) and (max-width:600px){
+ body>header .actions #full{display:none}
  body>header nav{overflow-x:auto;justify-content:space-around}
  #mobile button{padding:4px 7px}
  #mobile svg,#dock button[data-view] svg{display:none}

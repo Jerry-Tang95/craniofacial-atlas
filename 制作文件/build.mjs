@@ -21,6 +21,8 @@ const workerText=worker.outputFiles[0].text
 const appText=js.outputFiles[0].text
 if(/<\/script/i.test(workerText)||/<\/script/i.test(appText))throw Error('程序包含无法内嵌的脚本标签')
 const sections={
+ ICON:encodeURIComponent(read('brand/atlas.svg').trim()),
+ LOGO:readFileSync('brand/guangda-omfs.png').toString('base64'),
  CT:read('ct.html'),LESSON:lesson(),
  STYLE:[style,read('ct.css'),read('tools.css'),read('lesson.css')].join('\n'),
  DATA:JSON.stringify({data,anchors,texture}).replaceAll('<','\\u003c'),
@@ -33,7 +35,4 @@ for(const [name,text] of Object.entries(sections)){
  html=html.replace(marker,()=>text)
 }
 html=html.replace('</body>',()=>'<pre hidden>'+credits.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</pre></body>')
-const logo=html.match(/<div class="brand">(<svg[^>]*>.*?<\/svg>)/)[1]
-const icon=logo.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('currentColor','#14887c')
-const favicon='<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,'+encodeURIComponent(icon)+'">'
-writeFileSync('颌面图谱.html',html.replace('</head>',favicon+'</head>'))
+writeFileSync('颌面图谱.html',html)
