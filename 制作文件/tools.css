@@ -54,6 +54,9 @@ kbd{border:1px solid #9bbdcd4a;border-radius:4px;color:#bed1dd;font:12px Manrope
 #toast:empty{display:none}
 #view:focus-visible{outline:2px solid #62e6ce88;outline-offset:-3px}
 .pin span{max-width:none}
+.pin.lifted>*{transform:translateY(var(--lift))}
+.pin.lifted span{margin-left:var(--run)}
+.pin.lifted span:before{content:"";position:absolute;right:100%;width:var(--run);height:1px;background:inherit;transform-origin:right;transform:matrix(1,var(--slope),0,1,0,0)}
 #pins button:not([data-pick]){pointer-events:none}
 #dock button{padding-inline:10px}
 #dock [id]{min-width:35px}
@@ -166,7 +169,7 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  body>footer{display:none}
  #stage{top:0;bottom:59px}
  .toolsHidden #stage{bottom:0}
- #tools{flex-direction:column;left:6px;transform:none;top:6px}
+ #tools,.focused #tools{flex-direction:column;left:6px;transform:none;top:6px}
  #tools button{min-height:31px;padding:6px}
  #dock{bottom:6px;left:34%;padding:3px}
  #mobile{bottom:6px;left:auto;right:8px;transform:none}

@@ -7,7 +7,7 @@ import {
  mentalExit,infraExit,mandibularEntry
 } from './reference.js'
 import {createFrames} from './frames.js'
-import {labelPool} from './picking.js'
+import {labelPool,avoidMobileMenu,pinSpacing} from './picking.js'
 import {buildPlates} from './fixation.js'
 import {frontTeeth,premolars,upperLift,lowerSetback,frontSetback,createProfile,createBrackets,blendChin} from './orthognathic.js'
 import * as T from 'three'
@@ -135,7 +135,7 @@ function invalidate(){
  dirty=true
  requestFrame()
 }
-let resizePending=true
+let resizePending=true,sideTools=null,mobileMenu=null
 function dimensions(){
  resizePending=true
  invalidate()
@@ -143,6 +143,17 @@ function dimensions(){
 function resizeViewport(){
  resizePending=false
  const w=$('stage').clientWidth,h=$('stage').clientHeight
+ // Only controls that actually enter the stage constrain the labels. Read
+ // their positions at layout changes, not on each frame of a rotation.
+ sideTools=mobileMenu=null
+ if(mobile()){
+  const stage=$('stage').getBoundingClientRect()
+  const tools=$('tools').getBoundingClientRect(),menu=$('mobile').getBoundingClientRect()
+  if(tools.width && tools.bottom>stage.top)
+   sideTools={right:tools.right-stage.left,bottom:tools.bottom-stage.top}
+  if(menu.width && menu.top<stage.bottom && menu.left<stage.right)
+   mobileMenu={left:menu.left-stage.left,top:menu.top-stage.top}
+ }
  const left=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('scenes'):$('left')).offsetWidth+(innerWidth>1250?24:16)
  const right=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('adjust'):$('right')).offsetWidth+(innerWidth>1250?24:16)
  const width=Math.max(1,w-left-right)
@@ -744,7 +755,8 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('fullscreenchange',()=>{$('full').innerHTML=icon(document.fullscreenElement?'minimize':'maximize');icons()})
 window.addEventListener('resize',dimensions)
-new ResizeObserver(dimensions).observe($('stage'))
+const viewportObserver=new ResizeObserver(dimensions)
+for(const id of ['stage','mobile','tools'])viewportObserver.observe($(id))
 orbit.addEventListener('start',stopCamera)
 orbit.addEventListener('change',()=>invalidate())
 const ray=new T.Raycaster()
@@ -780,8 +792,6 @@ function pins(){
  const side=camera.position.x>=orbit.target.x?1:-1
  const w=canvas.clientWidth,h=canvas.clientHeight
  const origin=canvas.offsetLeft
- const tools=mobile()&&innerHeight<=540?$('tools'):null
- const reserved=tools&&tools.offsetLeft<15?tools.offsetWidth+tools.offsetLeft:0
  const items=mode?proc===0?[['angle','下颌角',[side*40,24,14],-1]]:proc===1?[['upper','上颌骨',[side*24,72,66],1]]:proc===2?[['joint','髁突',[side*49,80,0],-1],['lower','下颌体',[side*22,14,57],1]]:[['upper','上颌骨',[side*24,72,66],1],['lower','下颌体',[side*22,14,57],1]]:[
  ['skull','额骨',[side*28,163,69],-1,'3200'],['face','颧骨',[side*51,94,47],1,side>0?'3287':'3392'],['upper','上颌骨',[side*23,72,66],-1,side>0?'3269':'3375'],['lower','下颌骨',[side*19,13,62],-1,'3289'],['angle','下颌角',[side*40,24,14],1,'3289']]
  if(mode&&newPlan()){
@@ -825,19 +835,20 @@ function pins(){
   if(Math.abs(p.x)>.95||Math.abs(p.y)>.92)continue
   const x=(p.x+1)*w/2,y=(1-p.y)*h/2
   const left=dir*side<0
-  const available=left?x-(reserved&&y<tools.offsetHeight+24?reserved:0):w-x
+  const available=left?x-(sideTools&&y<sideTools.bottom+18?sideTools.right:0):w-x
   const buttonWidth=title.length*(mobile()?11:12)+(mobile()?22:28)
   const len=Math.min(mobile()?Math.max(42,available-buttonWidth-12):mode?136:Math.max(85,available-w*.13),available-Math.max(buttonWidth,mobile()?0:95))
-  if(len<16||y<(mobile()?18:66)||y>h-(mobile()?18:84)||placed.some(p=>Math.abs(p.y-y)<35&&p.left===left))continue
+  if(len<16||y<(mobile()?18:66)||y>h-(mobile()?18:84)||placed.some(p=>Math.abs(p.y-y)<pinSpacing&&p.left===left))continue
   if(!xray&&!mode){
    ray.setFromCamera(p,camera)
    const hit=ray.intersectObjects(pickable,false)[0]
    if(hit&&hit.point.distanceTo(world)>22)continue
   }
-  placed.push({y,left})
   const classes=(left?'flip ':'')+(selected===key?'active ':'')+(layerOf(key)==='nerve'?'gold':'')
-  pinNodes.place(key,title,origin+x,y,len,classes,!mode)
+  placed.push({key,title,x:origin+x,y,left,len:Math.floor(len),classes})
  }
+ if(mobileMenu)avoidMobileMenu(placed,mobileMenu)
+ for(const pin of placed)pinNodes.place(pin,!mode)
  pinNodes.end()
 }
 function render(now){

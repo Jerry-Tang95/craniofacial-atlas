@@ -9,7 +9,7 @@ import * as T from 'three'
 import {pack} from './pack.mjs'
 import {unpack} from './assets.mjs'
 import {nextFrame} from './frames.js'
-import {indexRigid} from './picking.js'
+import {indexRigid,avoidMobileMenu} from './picking.js'
 import {updateBounds,updateNormals} from './mesh-math.js'
 import {addDisplacement} from './ct-morph.js'
 import {chinAmounts,splitAngle} from './ct-cut.js'
@@ -43,6 +43,26 @@ test('同一帧合并请求，切换视图可刷新或取消',()=>{
  }finally{
   delete globalThis.requestAnimationFrame
   delete globalThis.cancelAnimationFrame
+ }
+})
+
+test('横屏标注依次避开右下角菜单，保留锚点、左右方向和无冲突的标注',()=>{
+ const pins=[
+  {x:300,y:174,len:200,left:false},
+  {x:297,y:240,len:203,left:true},
+  {x:430,y:228,len:70,left:false},
+  {x:312,y:105,len:188,left:false}
+ ]
+ const original=pins.map(p=>({...p}))
+ const menu={left:462,top:214}
+ avoidMobileMenu(pins,menu)
+ assert.deepEqual(pins.map(({rise,run,...p})=>p),original)
+ assert.deepEqual(pins[1],original[1])
+ assert.deepEqual(pins[3],original[3])
+ assert.equal(pins[2].y-pins[2].rise,192)
+ assert.equal(pins[0].y-pins[0].rise,157)
+ for(const p of [pins[0],pins[2]]){
+  assert.ok(p.run>0 && p.run<=p.len && p.x+p.run<menu.left)
  }
 })
 

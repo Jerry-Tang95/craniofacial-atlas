@@ -49,8 +49,19 @@ export function teachingImage(canvas,title,notify){
    const line=pin.firstElementChild.getBoundingClientRect()
    const a=line.left-rect.left,b=line.top-rect.top
    ctx.fillRect(a,b,line.width,1)
+   let ax=a+(pin.classList.contains('flip')?line.width:0),ay=b
+   if(pin.classList.contains('lifted')){
+    const anchor=pin.getBoundingClientRect()
+    ax=anchor.left-rect.left
+    ay=anchor.top+anchor.height/2-rect.top
+    ctx.strokeStyle=ctx.fillStyle
+    ctx.beginPath()
+    ctx.moveTo(ax,ay)
+    ctx.lineTo(a,b+.5)
+    ctx.stroke()
+   }
    ctx.beginPath()
-   ctx.arc(a+(pin.classList.contains('flip')?line.width:0),b,3,0,Math.PI*2)
+   ctx.arc(ax,ay,3,0,Math.PI*2)
    ctx.fill()
   }
   ctx.fillStyle='#102230'

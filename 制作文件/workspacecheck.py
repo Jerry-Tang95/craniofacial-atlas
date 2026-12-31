@@ -438,8 +438,36 @@ with sync_playwright() as pw:
         assert p.is_hidden('#tools') and p.is_hidden('#dock')
         p.locator('#toggleTools').tap()
         assert p.is_hidden('#endBrush') and p.is_visible('#find')
+
+        # Zoom before rotating. Hiding the toolbars keeps the mobile panel
+        # buttons on screen, so a centre hit alone misses partial occlusion.
+        click('#nav [data-mode="0"]')
+        p.wait_for_selector('#pins [data-pick="angle"]')
+        p.locator('#zoomIn').tap()
+        for w,h,hidden in [(844,390,True), (844,390,False), (568,320,False), (568,320,True)]:
+            p.set_viewport_size({'width':w,'height':h})
+            if p.is_hidden('#dock')!=hidden:
+                p.locator('#toggleTools').tap()
+            shot(f'pins{w}{"Hidden" if hidden else "Shown"}')
+            assert p.is_hidden('#tools')==p.is_hidden('#dock')==hidden and p.is_visible('#mobile')
+            assert p.locator('#pins button:visible').evaluate_all("""pins=>{
+                const stage=document.querySelector('#stage').getBoundingClientRect()
+                const controls=[...document.querySelectorAll('#mobile,#dock,#tools')]
+                    .flatMap(el=>[...el.getClientRects()])
+                return ['upper','angle'].every(key=>pins.some(pin=>pin.dataset.pick===key))
+                    && pins.every(pin=>{
+                        const r=pin.getBoundingClientRect()
+                        return r.left>=stage.left && r.right<=stage.right && r.top>=stage.top && r.bottom<=stage.bottom
+                            && controls.every(c=>r.right<=c.left || r.left>=c.right || r.bottom<=c.top || r.top>=c.bottom)
+                            && pin.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+                    })
+            }"""), ('landscape pin obscured or missing',w,h,hidden)
+        p.locator('#pins [data-pick="angle"]').tap()
+        assert p.is_visible('#right') and p.inner_text('#info h1')=='下颌角'
+        p.locator('#showInfo').tap()
+        assert p.is_hidden('#right')
         p.close()
-        print('emulated single-touch drag, pinch zoom and tap passed')
+        print('emulated single-touch drag, pinch zoom, landscape labels and tap passed')
     for js in (True,False):
         p=new_page(viewport={'width':320,'height':640},java_script_enabled=js)
         if js:
