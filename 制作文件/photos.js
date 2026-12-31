@@ -161,7 +161,25 @@ export function createPhotoSimulator(){
  const input=$('photoInput')
  const before=$('originalPhoto')
  const after=$('alteredPhoto')
+ const targets=$('photoTargets'),area=$('markers')
  let photos=[null,null,null],index=0,slot=0,align=false,peek=false,warp,request=0
+ let activePoint=0
+ function showFiles(on){
+  dialog.classList.toggle('showFiles',on)
+  $('photoSwitch').textContent=on?'轮廓调整':'导入照片'
+ }
+ $('photoSwitch').onclick=()=>showFiles(!dialog.classList.contains('showFiles'))
+ function selectPoint(i){
+  activePoint=i
+  Array.from(targets.children).forEach((button,j)=>button.setAttribute('aria-pressed',j===i))
+  Array.from(area.children).forEach((dot,j)=>dot.classList.toggle('selected',j===i))
+ }
+ regions.forEach((name,i)=>{
+  const button=document.createElement('button')
+  button.textContent=name
+  button.onclick=()=>selectPoint(i)
+  targets.append(button)
+ })
  const levels=controls.map(()=>0)
  const notify=text=>$('photoNotice').textContent=text
  const past=[],future=[]
@@ -227,8 +245,9 @@ export function createPhotoSimulator(){
  }
  function resize(){
   if(!dialog.open||!photos[index])return
-  const area=$('photoPair')
-  const scale=Math.min((area.clientWidth-12)/2/before.width,(area.clientHeight-35)/before.height)
+  const pair=$('photoPair'),card=pair.firstElementChild
+  const title=card.firstElementChild.offsetHeight+parseFloat(getComputedStyle(card).rowGap)
+  const scale=Math.min((pair.clientWidth-12)/2/before.width,(pair.clientHeight-title)/before.height)
   if(scale<=0)return
   for(const canvas of [before,after]){
    canvas.style.width=before.width*scale+'px'
@@ -245,46 +264,62 @@ export function createPhotoSimulator(){
   requestAnimationFrame(()=>{if(dialog.open)render();notify('图形显示已恢复。')})
  })
  function markers(){
-  const area=$('markers')
   area.replaceChildren()
+  area.onpointerdown=null
+  area.onpointermove=null
+  targets.hidden=!align||!photos[index]
   if(!align||!photos[index])return
   const item=photos[index]
+  function place(i,x,y){
+   const p=item.points[i],dot=area.children[i]
+   p[0]=clamp(x,.04,.96)
+   p[1]=clamp(y,.04,.96)
+   dot.style.left=p[0]*100+'%'
+   dot.style.top=p[1]*100+'%'
+   render()
+  }
   item.points.forEach(([x,y],i)=>{
    const dot=document.createElement('button')
    dot.className='photoPoint'
    dot.textContent=regions[i]
    dot.style.left=x*100+'%'
    dot.style.top=y*100+'%'
-   let moved=false
-   dot.onpointerdown=e=>{moved=false;dot.setPointerCapture(e.pointerId)}
    dot.onkeydown=e=>{
     const offset={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
     if(!offset)return
     e.preventDefault()
     if(!e.repeat)record()
-    const p=item.points[i]
-    p[0]=clamp(p[0]+offset[0]*(e.shiftKey?.02:.005),.04,.96)
-    p[1]=clamp(p[1]+offset[1]*(e.shiftKey?.02:.005),.04,.96)
-    dot.style.left=p[0]*100+'%'
-    dot.style.top=p[1]*100+'%'
-    render()
-   }
-   dot.onpointermove=e=>{
-    if(!dot.hasPointerCapture(e.pointerId))return
-    if(!moved){record();moved=true}
-    const rect=before.getBoundingClientRect()
-    const p=item.points[i]
-    p[0]=clamp((e.clientX-rect.left)/rect.width,.04,.96)
-    p[1]=clamp((e.clientY-rect.top)/rect.height,.04,.96)
-    dot.style.left=p[0]*100+'%'
-    dot.style.top=p[1]*100+'%'
-    render()
+    const p=item.points[i],step=e.shiftKey?.02:.005
+    place(i,p[0]+offset[0]*step,p[1]+offset[1]*step)
    }
    area.appendChild(dot)
   })
+  selectPoint(activePoint)
+  // On a small preview the whole image is a target for the selected point.
+  // Larger previews keep all four markers individually draggable.
+  let dragging,moved
+  function move(e){
+   if(!moved){record();moved=true}
+   const rect=before.getBoundingClientRect()
+   place(dragging,(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height)
+  }
+  area.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   const compact=targets.offsetWidth>0
+   dragging=compact?activePoint:Array.from(area.children).indexOf(e.target)
+   if(dragging<0)return
+   moved=false
+   area.setPointerCapture(e.pointerId)
+   if(compact)move(e)
+  }
+  area.onpointermove=e=>{
+   if(e.isPrimary&&dragging>=0&&area.hasPointerCapture(e.pointerId))move(e)
+  }
  }
  function display(){
   const item=photos[index]
+  $('photoSwitch').hidden=!item
+  showFiles(!item)
   $('photoPair').hidden=!item
   $('photoPrompt').hidden=!!item
   $('alignTools').hidden=!align||!item
@@ -365,9 +400,11 @@ export function createPhotoSimulator(){
     index=dest
    }
    resetHistory()
+   activePoint=0
    align=true
    display()
-   notify('请将标记拖到对应位置。侧面朝向相反时，可切换朝向。')
+   $('photoControls').scrollTop=0
+   notify(targets.offsetWidth?'选择部位后，点按术前照片或拖动标记。':'请将标记拖到对应位置。侧面朝向相反时，可切换朝向。')
   }catch(e){if(current===request)notify('无法读取照片，请检查文件格式和排列方式。')}
   finally{if(current===request)input.value=''}
  }

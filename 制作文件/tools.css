@@ -1,5 +1,12 @@
 [hidden]{display:none!important}
 #nav button{gap:0}
+@media screen{
+ body{
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-text-size-adjust:100%
+ }
+}
+#finder{max-height:calc(var(--visible-height,100dvh) - 24px)}
 @media(max-width:460px){
  #nav button span{display:none}
  #nav button{flex:auto;font-size:clamp(11px,3.25vw,13px);padding:8px 2px;min-height:34px}
@@ -43,7 +50,7 @@
 .toolsHidden #tools,.toolsHidden #dock{display:none}
 /* Keep the contextual undo and exit actions reachable without the side panel. */
 .focused #tools.brushing{display:flex}
-@media(max-width:960px){
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
  main:not(.hasPanel) #tools.brushing{display:flex}
  #tools.brushing button:not(.brushAction){display:none}
  #tools.brushing .brushAction{display:flex;min-height:36px}
@@ -109,19 +116,43 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  #dock{bottom:10px;padding:4px}
  #compareLabels b{top:14%}
 }
-@media(max-width:960px){
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
+ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+ button:active:not(:disabled){box-shadow:inset 0 0 0 2px #62e6ce88}
+ #pins button{touch-action:none;user-select:none;-webkit-user-select:none}
+ input[type=range]{touch-action:pan-y}
+ .sheetFoot span+span{display:none}
+ #modal{padding:8px 16px 18px}
+ #reading,.sheet{max-width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 18px)}
+ #reading .sheetTitle,.sheet .sheetTitle{padding:6px 10px 6px 16px}
+ .sheetTitle button{min-width:38px;height:38px}
  #tools{left:50%;top:8px;padding:3px;gap:0}
  #tools button{padding:8px;font-size:12px;gap:4px}
  #tools kbd{display:none}
  #dock{bottom:68px}
  #dock button{padding-inline:6px;min-height:36px}
- #dock [id]{min-width:34px}
+ #dock [id]{min-width:36px}
+ #right.open:has(>#stepNav){display:flex;flex-direction:column;overflow:hidden;padding-block:8px}
+ #right.open:has(>#stepNav) #info{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-block:4px}
+ #right.open #stepNav{flex:none;margin-top:6px;padding-top:6px;border-top:1px solid var(--border)}
+ #right.open .steps button{height:32px}
+ #right.open .tabs button{min-height:34px}
+ #right.open .related button{min-height:40px;padding-block:7px}
+ #right.open .footbtn{min-height:36px}
+ #right.open .stepTitle span{white-space:nowrap;flex:none}
+ #right.open .stepTitle h2{font-size:16px}
+ #right.open :is(.stepTitle,.row){gap:6px}
+ #right.open :is(.row,.tabs) button{white-space:normal;line-height:1.35}
+ #right.open .row button{min-height:38px;height:auto;padding-block:5px}
+ #right.open .stepTitle+p{line-height:1.65}
  #mobile button{min-height:38px}
  #stage,#compareLabels{top:52px;bottom:124px}
  .toolsHidden #stage{bottom:64px}
  .toolsHidden #stage:not(:has(.painting)){top:0}
  .toolsHidden.focused #stage{bottom:0}
  #compareLabels b{top:3%;font-size:12px;padding:5px 9px}
+ #compareLabels:before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;background:#9bc9dc55}
+ #compareLabels.vertical:before{left:0;right:0;top:50%;height:1px;width:auto}
  #compareLabels.vertical b{top:3%;left:15%}
  #compareLabels.vertical b+b{top:51%}
  .hasPanel #tools,.hasPanel #dock{display:none}
@@ -155,23 +186,37 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  #left .eye{width:31px}
  .hasPanel #adjust .row button{min-width:0}
  #dock button{padding-inline:5px}
- #dock [id]{min-width:31px}
+ #dock [id]{min-width:32px}
  #tools button{padding-inline:6px}
  #layers .layer .pick{font-size:12px}
  #hits small{font-size:11px}
 }
-@media(max-height:540px) and (min-width:461px) and (max-width:960px){
+@media(max-height:540px) and (min-width:461px) and (max-width:1180px){
  body>header{height:52px;align-items:center;padding:0 8px;gap:6px}
  body>header .brand b{display:none}
  body>header .brand img{width:min(23vw,200px)}
  body>header nav{position:static;transform:none;width:auto;flex:1 0 auto;justify-content:space-around}
  body>header nav button{padding:7px 2px;font-size:11px}
  body>footer{display:none}
+}
+@media(max-height:540px) and (min-width:461px) and (max-width:1180px),(max-height:420px) and (max-width:460px){
  #stage{top:0;bottom:59px}
  .toolsHidden #stage{bottom:0}
- #tools,.focused #tools{flex-direction:column;left:6px;transform:none;top:6px}
- #tools button{min-height:31px;padding:6px}
- #dock{bottom:6px;left:34%;padding:3px}
+ /* The rail takes its actual width, including longer labels in focus and brush modes. */
+ main{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ #stage{grid-column:2 / 3}
+ /* With the dock hidden, keep both comparison views clear of the menu. */
+ .sim.toolsHidden main:not(.hasPanel){grid-template-columns:auto minmax(0,1fr) auto}
+ .sim.toolsHidden main:not(.hasPanel) #mobile{
+  position:relative;grid-column:3;align-self:center;inset:auto;flex-direction:column;margin:6px
+ }
+ .sim.toolsHidden main:not(.hasPanel) #mobile button{padding:7px;gap:4px}
+ #tools,.focused #tools{position:relative;grid-column:1;align-self:start;flex-direction:column;left:auto;transform:none;top:auto;margin:6px}
+ #tools button{flex:1 0 32px;min-height:0;padding:6px}
+ #tools{max-height:calc(100% - 66px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+ #dock{bottom:6px;left:50%;transform:translateX(-50%);margin-left:-90px;padding:3px}
+ .focused #dock{margin-left:0}
+ #nav button{min-height:32px}
  #mobile{bottom:6px;left:auto;right:8px;transform:none}
  #mobile button{padding:6px 10px}
  .hasPanel #stage{right:44%;bottom:0}
@@ -193,15 +238,57 @@ input[type=range]{height:24px;background-size:100% 4px!important;background-repe
  body>header{gap:4px}
  body>header .brand img{width:28px;height:35px;object-fit:cover;object-position:left;transform:translateZ(0)}
 }
-@media(max-height:540px) and (min-width:461px) and (max-width:600px){
+@media(max-height:540px) and (min-width:461px) and (max-width:650px),(max-height:420px) and (max-width:460px){
  body>header .actions #full{display:none}
  body>header nav{overflow-x:auto;justify-content:space-around}
  #mobile button{padding:4px 7px}
  #mobile svg,#dock button[data-view] svg{display:none}
- #dock{left:5px;transform:none}
+ #dock{left:5px;transform:none;margin-left:0}
  #dock button{padding:0 4px}
- #dock [id]{min-width:26px}
+ #dock [id]{min-width:34px}
  .focused #dock{transform:translateX(-50%)}
+}
+@media(max-height:540px) and (min-width:651px) and (max-width:730px){
+ #dock button[data-view] svg{display:none}
+}
+@media(max-height:540px) and (max-width:600px){
+ body .hasPanel :is(#left,#right,#scenes,#adjust).open{padding-inline:9px}
+ #left.open .heading{font-size:14px;gap:5px;padding-inline:0}
+ #left.open .small{min-height:32px}
+ #right.open .row button{font-size:12px;gap:4px}
+ #right.open .tabs button{padding:4px 2px}
+ #right.open .tabs{gap:2px;margin-bottom:5px;padding:2px}
+ #right.open .jawOptions{margin-top:0}
+ #right.open .footbtn{padding-inline:2px;white-space:normal}
+ #right.open .related button{gap:6px;font-size:13px}
+ #right.open .note{padding:9px}
+ #right.open .note strong{gap:4px}
+}
+@media(max-height:420px) and (max-width:460px){
+ body>header{height:86px;padding-top:4px}
+ body>header nav{padding:2px;bottom:3px}
+ #tools:not(.brushing) button{font-size:0;gap:0;min-width:30px;padding:3px}
+ #tools:not(.brushing) button span{display:none}
+ #dock{gap:1px}
+ #dock span{display:none}
+ #dock [id],#dock button[data-view]{min-width:clamp(24px,7vw,32px);padding:0;font-size:11px}
+ #mobile button{padding-inline:5px;font-size:12px}
+ .hasPanel #stage{right:max(49%,182px)}
+ body .hasPanel :is(#left,#right,#scenes,#adjust).open{width:max(47%,176px)!important}
+ #left.open .heading svg,#right.open .row button svg{display:none}
+}
+@media(max-width:310px){
+ #dock{padding-inline:2px;gap:0}
+ #dock button{padding-inline:3px}
+ #nav{padding-inline:2px}
+ #nav button{padding-inline:0}
+}
+@media(max-height:300px){
+ #tools button{flex-basis:26px;padding-block:3px}
+ #finder .sheetFoot{display:none}
+ .sheetFoot{padding:6px 12px}
+ #saveView{margin:4px 12px 6px}
+ #hits,#savedViews{padding:4px 8px}
 }
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

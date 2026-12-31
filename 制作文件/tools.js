@@ -14,6 +14,19 @@ export function notify(text){
 
 function createFinder({parts,locate,setMode,openPhotos,scenarios,openScenario}){
  const dialog=$('finder'),input=$('query'),list=$('hits')
+ // Some mobile keyboards shrink only the visual viewport. Keep both the
+ // search field and the results in its visible portion without disabling zoom.
+ const viewport=window.visualViewport
+ function fitFinder(){
+  const keyboard=viewport.scale===1&&viewport.height<innerHeight-50
+  dialog.style.setProperty('--visible-height',keyboard?viewport.height+'px':'100dvh')
+  dialog.style.top=keyboard?viewport.offsetTop+'px':''
+  dialog.style.bottom=keyboard?(innerHeight-viewport.offsetTop-viewport.height)+'px':''
+ }
+ if(viewport)dialog.addEventListener('close',()=>{
+  viewport.removeEventListener('resize',fitFinder)
+  viewport.removeEventListener('scroll',fitFinder)
+ })
  function close(){
   dialog.close()
   // WebKit can keep keyboard focus on the closed search input for a frame.
@@ -107,6 +120,11 @@ function createFinder({parts,locate,setMode,openPhotos,scenarios,openScenario}){
  $('find').onclick=()=>{
   input.value=''
   render()
+  if(viewport){
+   fitFinder()
+   viewport.addEventListener('resize',fitFinder)
+   viewport.addEventListener('scroll',fitFinder)
+  }
   dialog.showModal()
   input.focus()
  }

@@ -68,7 +68,10 @@
 <div id="mobile"><button id="showLayers"><i data-lucide="layers"></i>分层</button><button id="showInfo"><i data-lucide="book-open"></i>讲解</button></div>
 </main>
 <footer><span><i data-lucide="info"></i>解剖与手术教学示意 · 神经走行及骨段移动因人而异</span><button id="sources">模型与医学资料 <i data-lucide="arrow-up-right"></i></button></footer>
-<dialog id="reading" aria-labelledby="readingTitle"><button id="close" title="关闭"><i data-lucide="x"></i></button><div id="modal"></div></dialog>
+<dialog id="reading" aria-labelledby="readingTitle">
+ <div class="sheetTitle"><h2 id="readingTitle"></h2><button id="close" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div>
+ <div id="modal"></div>
+</dialog>
 <dialog id="finder" class="sheet" aria-label="查找结构和功能">
  <div class="sheetTitle"><i data-lucide="search"></i><input id="query" type="search" role="combobox" aria-autocomplete="list" aria-controls="hits" aria-expanded="true" placeholder="查找结构、手术或工具" autocomplete="off" aria-label="输入结构或功能名" autofocus><button data-dismiss title="关闭查找"><i data-lucide="x"></i></button></div>
  <div id="hits" role="listbox" aria-label="查找结果"></div>
@@ -81,7 +84,7 @@
  <div class="sheetFoot">最多 6 个，仅在本页保留。刷新后清除，不含 CT 或本地照片。</div>
 </dialog>
 <dialog id="photos" aria-label="三视图模拟">
- <header><strong>三视图模拟</strong><span>本地照片 · 轮廓形变示意</span><button id="photoExit">返回图谱</button></header>
+ <header><strong>三视图模拟</strong><span>本地照片 · 轮廓形变示意</span><button id="photoSwitch" aria-controls="photoFiles photoControls" hidden>导入照片</button><button id="photoExit">返回图谱</button></header>
  <div id="photoWorkspace">
   <section id="photoFiles">
    <h2>导入照片</h2>
@@ -98,6 +101,7 @@
     <div class="photoCard"><b>术后示意</b><canvas id="alteredPhoto"></canvas></div>
    </div>
    <div id="photoPrompt">上传正面及左右侧面照片，或导入一张横排三视图。</div>
+   <div id="photoTargets" role="group" aria-label="选择校准部位" hidden></div>
    <div id="photoNotice" role="status"></div>
   </section>
   <section id="photoControls">

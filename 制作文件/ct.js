@@ -348,11 +348,23 @@ export function createCT(rendering){
  }
  $('ctSkin').onclick=()=>selectLayer('skin')
  $('ctBone').onclick=()=>selectLayer('bone')
- for(const el of choices)el.onclick=()=>selectMode(el.dataset.ctMode)
+ // On phones the cases and settings share one scroll area. Only explicit
+ // selections should jump to the settings, never loading or replacing a scan.
+ function openControls(key){
+  selectMode(key)
+  if(!$('ctBack').offsetWidth)return
+  const panels=$('ctPanels')
+  panels.scrollTop+=$('ctControls').getBoundingClientRect().top-panels.getBoundingClientRect().top
+  $('ctTitle').focus({preventScroll:true})
+ }
+ $('ctBack').onclick=()=>{
+  $('ctPanels').scrollTop=0
+  $('ctScenarios').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+ }
+ for(const el of choices)el.onclick=()=>openControls(el.dataset.ctMode)
  for(const el of dialog.querySelectorAll('[data-ct-view]'))el.onclick=()=>{
   const focus=!!el.closest('#ctAngleGuide')
   scene.view(el.dataset.ctView,focus)
-  if(focus&&innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
  }
  $('ctOverview').onclick=()=>scene.view('oblique')
  $('ctZoomIn').onclick=()=>scene.zoom(1.2)
@@ -428,7 +440,7 @@ export function createCT(rendering){
     plan.included=box.checked
     render()
    }
-   row.querySelector('button').onclick=()=>selectMode(key)
+   row.querySelector('button').onclick=()=>openControls(key)
    rows.append(row)
   }
  }
@@ -592,7 +604,6 @@ export function createCT(rendering){
  $('ctBrush').onclick=()=>{
   stop()
   setBrush(!brush)
-  if(brush&&innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
  }
  $('ctUndo').onclick=()=>{scene.undo();brushButtons()}
  $('ctClearBrush').onclick=()=>{scene.clearBrush(mode);brushButtons()}

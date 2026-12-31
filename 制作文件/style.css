@@ -98,7 +98,7 @@ p{color:#c1d0dd;line-height:1.85;font-size:14px;margin-top:17px}
 .jawDemo #right .en+p{margin-top:10px;font-size:13px;line-height:1.7}
 .jawDemo #right .stepTitle+p{margin:8px 0 10px;line-height:1.65}
 .jawDemo #right .footbtn{margin-top:6px}
-@media(max-width:960px){
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
  .jawDemo #right.open{max-height:50%;padding:14px 16px;width:min(380px,92vw)!important}
  .jawDemo #right .tag,.jawDemo #right .en,.jawDemo #right .en+p{display:none}
  .jawDemo #right h1{margin:0;font-size:18px}
@@ -116,10 +116,12 @@ h2{font-size:17px}.stepTitle{display:flex;align-items:center;gap:10px}.stepTitle
 #mobile{display:none}
 dialog{background:#162534;color:#eff5f9;border:1px solid #ffffff23;border-radius:18px;width:min(540px,92vw);padding:30px;max-height:85dvh}
 dialog::backdrop{background:#07121dc2;backdrop-filter:blur(6px)}
-dialog h2{font-size:21px;margin-bottom:20px}dialog h3{font-size:15px;color:var(--mint);margin:21px 0 0}dialog p{margin-top:9px;font-size:14px}dialog a{color:var(--mint);text-decoration:none;display:inline-block;margin:8px 8px 0 0}#close{position:absolute;right:16px;top:16px;padding:8px}
+dialog h2{font-size:21px;margin-bottom:20px}dialog h3{font-size:15px;color:var(--mint);margin:21px 0 0}dialog p{margin-top:9px;font-size:14px}dialog a{color:var(--mint);text-decoration:none;display:inline-block;margin:8px 8px 0 0}
+#reading[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
+#modal{overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:12px 22px 24px;scrollbar-width:thin}
 @media(max-width:1250px){:root{--left:216px;--right:280px}#left{left:16px}#right{right:16px;padding:19px}nav button{padding:10px 18px}#dock button{padding:0 10px}}
 @media(max-height:780px){header{height:64px}footer{height:34px}.panel{top:16px;max-height:calc(100% - 32px)}#left{padding:14px}.layer .pick{height:35px}.settings{margin-top:10px;padding-top:8px}.settings button,.slide>div{height:34px}#dock{bottom:16px}#hint{top:15px}.note{margin:14px 0;padding:12px}.related{margin-top:17px;padding-top:13px}p{margin-top:13px}}
-@media(max-width:960px){header{padding:0 15px}.actions span,footer button,#hint{display:none}nav button{font-size:13px;padding:9px 12px}.actions{gap:1px}.panel{display:none;top:auto;bottom:68px;max-height:62%;width:min(320px,92vw)!important}.panel.open{display:block}#mobile{display:flex;bottom:10px;left:50%;transform:translateX(-50%);gap:4px;padding:4px}#mobile button{padding:9px 19px;color:var(--mint)}#dock{left:50%;bottom:68px}#dock button{padding:0 8px}#dock svg{width:16px}footer{padding:0 12px;justify-content:center;font-size:11px}.pin button{font-size:11px;padding:5px 8px}.pin span{max-width:42px}}
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){header{padding:0 15px}.actions span,footer button,#hint{display:none}nav button{font-size:13px;padding:9px 12px}.actions{gap:1px}.panel{display:none;top:auto;bottom:68px;max-height:62%;width:min(320px,92vw)!important}.panel.open{display:block}#mobile{display:flex;bottom:10px;left:50%;transform:translateX(-50%);gap:4px;padding:4px}#mobile button{padding:9px 19px;color:var(--mint)}#dock{left:50%;bottom:68px}#dock button{padding:0 8px}#dock svg{width:16px}footer{padding:0 12px;justify-content:center;font-size:11px}.pin button{font-size:11px;padding:5px 8px}.pin span{max-width:42px}}
 @media(max-width:680px){header{height:103px;align-items:flex-start;padding-top:10px}nav{bottom:9px}nav button{padding:8px 15px}#dock button{gap:4px;font-size:12px;padding:0 6px}#dock button[data-view] svg{display:none}#dock span{margin:0 2px}#dock{padding:4px}footer{height:32px}.panel{bottom:65px}#right{right:4vw}#left{left:4vw}#mobile{bottom:10px}#mobile button{padding:8px 20px}}
 @media(max-width:1100px){nav button{padding:9px 12px}}
 @media(max-width:820px){header{height:103px;align-items:flex-start;padding-top:10px}nav{bottom:9px}nav button{padding:7px clamp(5px,2vw,12px);font-size:12px}}
@@ -165,11 +167,11 @@ details .movement{margin-bottom:10px}
 #measure b{font-size:13px;color:var(--mint);font-weight:600}
 @media(max-width:1250px){#scenes{left:16px}#adjust{right:16px;padding:17px}nav button{padding:9px 13px}}
 @media(max-width:1100px){nav button{padding:8px 9px;font-size:13px}.actions span{display:none}}
-@media(max-width:960px){.sim #scenes,.sim #adjust{display:none}.sim #scenes.open,.sim #adjust.open{display:block}#scenes{left:4vw}#adjust{right:4vw}}
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){.sim #scenes,.sim #adjust{display:none}.sim #scenes.open,.sim #adjust.open{display:block}#scenes{left:4vw}#adjust{right:4vw}}
 @media(max-width:820px){nav button{padding:7px clamp(4px,1.3vw,10px);font-size:12px}}
 @media(max-width:365px){nav button{font-size:11px;gap:0}nav{gap:0}}
 @media(max-width:1220px){nav button{padding:8px 10px;font-size:13px}.actions span{display:none}}
-@media(max-width:960px){nav button{padding:8px 6px;font-size:12px}}
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){nav button{padding:8px 6px;font-size:12px}}
 @media(max-width:820px){nav{width:calc(100% - 16px);justify-content:center;gap:1px}nav button{padding:7px 1.05vw;font-size:clamp(10px,2.95vw,13px)}}
 @media(max-width:375px){nav button{padding:7px 2px}}
 #chinOptions{margin-bottom:12px}
@@ -182,7 +184,7 @@ details .movement{margin-bottom:10px}
 #graftOptions+.simnote{margin:0 0 8px;color:#edd3a7}
 #gapInfo{color:var(--mint);margin:7px auto 0}
 #chinOptions~.simnote{margin:0 0 10px}
-@media(max-width:960px){
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
  .chinMode #right.open{max-height:44%;padding:14px 16px;width:min(380px,92vw)!important}
  .chinMode #right .tag,.chinMode #right .en,.chinMode #right .en+p{display:none}
  .chinMode #right h1{font-size:18px;margin:0}
@@ -196,7 +198,7 @@ details .movement{margin-bottom:10px}
 
 }
 #photoRanges label{margin-bottom:12px}
-@media(max-width:960px){.panel{z-index:3}#mobile{z-index:4}#compareLabels.vertical b+b{top:46%}#compareLabels.vertical b{left:14%;padding:6px 10px}}
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){.panel{z-index:3}#mobile{z-index:4}#compareLabels.vertical b+b{top:46%}#compareLabels.vertical b{left:14%;padding:6px 10px}}
 #openPhotos{width:100%;margin-bottom:18px;background:#1e4145;border:1px solid #62e6ce60;color:var(--mint);padding:12px;justify-content:flex-start}
 #openPhotos svg:last-child{margin-left:auto}
 #photos{width:min(1500px,97vw);height:94dvh;max-height:none;padding:0;background:#111c28}
@@ -241,21 +243,69 @@ details .movement{margin-bottom:10px}
 #photoControls .row button{font-size:12px}
 #photoCompare{touch-action:none;user-select:none}
 @media(max-width:1080px){#photoWorkspace{grid-template-columns:180px minmax(0,1fr) 220px}#photoWorkspace section{padding:16px 12px}}
-@media(max-width:820px){
- #photos{width:98vw;height:96dvh}
- #photos header{padding:0 12px;height:50px}
+#photoSwitch,#photoTargets{display:none}
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
+ .sim #compareLabels b{white-space:nowrap}
+ .sim #compareLabels:not(.vertical) b{top:2px;font-size:11px;padding:2px 6px;line-height:16px}
+ #photos{width:100vw;max-width:none;height:100vh;height:100dvh;border:0;border-radius:0;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ #photos header{padding:0 10px;height:46px;gap:6px;align-items:center}
+ #photos header strong{font-size:16px;margin-right:auto}
  #photos header span{display:none}
- #photoWorkspace{display:flex;flex-direction:column;overflow:auto}
- #photoWorkspace section{overflow:visible;padding:14px}
- #photoFiles{display:grid;grid-template-columns:1fr 1fr;gap:5px}
- #photoFiles h2,#photoList,#photoFiles p{grid-column:1/3;margin:0}
- #photoList{display:flex;gap:5px}
- #photoList>div{flex:1;flex-direction:column;margin:0}
- #photoList button{font-size:11px;justify-content:center;flex-wrap:wrap;padding:6px 3px}
- #photoList select{width:100%;height:28px}
- #photoStage{min-height:300px;flex:none;height:clamp(310px,46dvh,550px);gap:8px}
- #photoControls{padding-bottom:34px}
- #photoTabs button{padding:6px 14px}
- #photoRanges{display:grid;grid-template-columns:1fr 1fr;gap:12px}
- #photoNotice{font-size:11px}
+ #photoSwitch:not([hidden]),#photoExit{display:flex;margin:0;padding:0 10px;min-height:36px;font-size:13px}
+ #photoSwitch{color:var(--mint);background:#1b393e}
+ /* Keep both photos visible while the user scrolls the adjustment panel. */
+ #photoWorkspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ #photoWorkspace section{min-width:0;min-height:0;padding:12px;overscroll-behavior:contain}
+ #photoWorkspace #photoStage{order:-1;gap:4px;padding:5px 8px}
+ #photos.showFiles #photoControls,#photos:not(.showFiles) #photoFiles{display:none}
+ #photoWorkspace:has(#photoPair[hidden]){grid-template-rows:auto minmax(0,1fr)}
+ #photoPair[hidden]~#photoPrompt{padding:10px;font-size:13px}
+ #photoWorkspace h2{font-size:15px;margin:0 0 8px}
+ #photoWorkspace p{margin:6px 0 10px;line-height:1.55}
+ #photoList button{min-width:0;padding:6px;white-space:normal}
+ #photoList select{width:64px}
+ #forgetPhotos{margin-top:4px}
+ #photoTabs{padding:2px;gap:2px}
+ #photoTabs button,#photoTargets button{font-size:13px;min-height:34px;padding:0 12px}
+ .photoCard{gap:4px}
+ .photoCard b{font-size:12px}
+ #photos canvas{touch-action:auto}
+ #photoRanges{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));column-gap:14px}
+ #photoRanges label{min-width:0;gap:0;margin-bottom:7px}
+ #photoRanges input{min-width:0;margin:2px 0;touch-action:pan-y}
+ #photoNotice{min-height:0;font-size:11px}
+ #photoNotice:empty{display:none}
+ #photoTargets:not([hidden]){display:flex;max-width:100%;gap:3px}
+ #photoTargets button{min-width:0;padding:0 8px;color:#c6d3de}
+ #photoTargets button[aria-pressed=true]{background:#21494b;color:var(--mint)}
+ #markers:not(:empty){pointer-events:auto;touch-action:none;user-select:none;cursor:crosshair}
+ #markers .photoPoint{display:none}
+ #markers .selected{display:flex;font-size:0;gap:0;width:36px;height:36px;padding:0;background:none;border:0}
+ #markers .selected:before{border:2px solid var(--mint);width:12px;height:12px;background:#0b1e2b55;border-radius:50%;box-shadow:0 0 0 1px #0b1e2b}
+ #markers .selected:after{content:'';position:absolute;width:4px;height:4px;border-radius:50%;background:white}
+}
+@media(max-width:460px) and (max-height:700px){
+ #photoWorkspace{grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+}
+@media(min-width:461px) and (max-width:1180px) and (max-height:540px),(max-width:460px) and (max-height:420px){
+ #photoWorkspace,#photoWorkspace:has(#photoPair[hidden]){
+  grid-template-columns:minmax(0,1fr) clamp(150px,36%,300px);grid-template-rows:minmax(0,1fr)
+ }
+ #photoWorkspace section{padding:9px}
+ #photoTabs button,#photoTargets button{min-height:32px;font-size:12px;padding:0 7px}
+ #photoControls .row{gap:4px}
+ #photoControls .row button{min-width:0}
+ #photoList button{font-size:12px;gap:4px}
+ #photoStage #photoNotice{line-height:1.3}
+}
+@media(max-width:520px) and (max-height:540px){
+ #adjust .ends,#adjust #reference{font-size:10px}
+ #adjust .row button{gap:3px;font-size:12px;min-width:0}
+ #photoControls .row button{padding-inline:2px}
+ #photoList button{flex-direction:column;justify-content:center}
+ #photoList select{width:54px}
+}
+@media(max-width:390px) and (max-height:420px){
+ #photoTargets button{font-size:11px;padding-inline:4px}
 }

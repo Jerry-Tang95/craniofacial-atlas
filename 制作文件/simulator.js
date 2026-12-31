@@ -681,11 +681,15 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,materi
  }
  function stamp(e){
   const rect=canvas.getBoundingClientRect()
-  cursor.style.left=e.clientX+'px'
-  cursor.style.top=e.clientY-rect.top+'px'
+  cursor.style.left=canvas.offsetLeft+e.clientX-rect.left+'px'
+  cursor.style.top=canvas.offsetTop+e.clientY-rect.top+'px'
   const r=radius
   cursor.style.width=cursor.style.height=2*r*rect.height/(camera.top-camera.bottom)*camera.zoom*heads[1].scale.x+'px'
   const point=new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height)
+  if(mobile()&&($('compareLabels').classList.contains('vertical')?point.y>0:point.x<0)){
+   cursor.style.display='none'
+   return
+  }
   ray.setFromCamera(point,camera)
   const mesh=skin.items[1]
   const hit=ray.intersectObject(mesh)[0]
@@ -715,7 +719,10 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,materi
  canvas.addEventListener('pointermove',e=>{if(brush&&root.visible&&e.isPrimary)stamp(e)})
  canvas.addEventListener('pointerleave',()=>cursor.style.display='none')
  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
-  if(activePointer===e.pointerId)activePointer=stroke=null
+  if(activePointer===e.pointerId){
+   activePointer=stroke=null
+   if(e.pointerType==='touch')cursor.style.display='none'
+  }
  })
  function render(){
   if(playing){
@@ -726,10 +733,10 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,materi
    else dirty()
   }
   const w=canvas.clientWidth,h=canvas.clientHeight
-  const vert=mobile()&&w/h<.85
+  const split=mobile(),vert=split&&w/h<.85
   const span=vert?camera.top-camera.bottom:camera.right-camera.left
   const scale=display===2?2.45:vert?1.04:1
-  const offset=new T.Vector3(vert?0:1,vert?-1:0,0).applyQuaternion(camera.quaternion).multiplyScalar(span*.245/camera.zoom)
+  const offset=new T.Vector3(vert?0:1,vert?-1:0,0).applyQuaternion(camera.quaternion).multiplyScalar(span*(split?.25:.245)/camera.zoom)
   const focusChin=preset===7&&display===1
   const center=new T.Vector3(0,display===2?33:focusChin?24:100,display===2?48:focusChin?40:0)
   heads.forEach((head,i)=>{
@@ -742,11 +749,31 @@ export function createSimulator({scene,renderer,camera,orbit,byId,skinIds,materi
   if(vert)heads.forEach(h=>h.position.y+=4)
   const label=$('compareLabels')
   label.classList.toggle('vertical',vert)
-  label.style.left=canvas.offsetLeft+'px'
+  label.style.left=canvas.parentElement.offsetLeft+canvas.offsetLeft+'px'
   label.style.width=w+'px'
   label.style.height=h+'px'
   label.style.top=canvas.parentElement.offsetTop+'px'
-  renderer.render(scene,camera)
+  if(!split){
+   renderer.render(scene,camera)
+   return
+  }
+  // Keep one shared camera and the full-resolution drawing buffer. Clip each
+  // head to its own half, even if a pinch or pan takes it across the divider.
+  const ratio=renderer.getPixelRatio()
+  const edge=Math.round((vert?h:w)*ratio/2)/ratio
+  renderer.setScissorTest(true)
+  try{
+   for(let i=0;i<2;i++){
+    heads[0].visible=i===0
+    heads[1].visible=i===1
+    if(vert)renderer.setScissor(0,i?0:edge,w,i?edge:h-edge)
+    else renderer.setScissor(i?edge:0,0,i?w-edge:edge,h)
+    renderer.render(scene,camera)
+   }
+  }finally{
+   heads[0].visible=heads[1].visible=true
+   renderer.setScissorTest(false)
+  }
  }
  function capture(){
   return {preset,values:[...values],amount,display,showGum,showCut,chinDirection,mask:mask.slice()}

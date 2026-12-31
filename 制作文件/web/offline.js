@@ -14,7 +14,7 @@ export function cacheGuide(scope,release,files,storage){
   panel.innerHTML='<h3>离线使用</h3><p role="status" id="cacheState">正在检查本机缓存…</p>'+
    '<progress id="cacheProgress" aria-label="缓存进度" hidden></progress>'+
    '<button type="button" id="cacheAll" hidden>缓存全部演示</button>'
-  $('readingTitle').after(panel)
+  $('modal').prepend(panel)
   const status=$('cacheState'),button=$('cacheAll'),bar=$('cacheProgress')
   let job,closed=false,version=0
   function leave(){

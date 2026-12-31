@@ -47,7 +47,12 @@ function boneLighting(renderer,scene,camera){
  return composer
 }
 const composer=boneLighting(renderer,scene,camera)
-const orbit=new OrbitControls(camera,canvas)
+// Includes short wide phones that would otherwise show both desktop sidebars.
+const compactViewport=matchMedia('(max-width:960px),(max-width:1180px) and (max-height:540px)')
+const mobile=()=>compactViewport.matches
+const stage=$('stage')
+// On phones a pinch or drag can start on a label as well as on the canvas.
+const orbit=new OrbitControls(camera,mobile()?stage:canvas)
 orbit.enableDamping=true
 orbit.dampingFactor=.14
 orbit.autoRotateSpeed=1.35
@@ -93,12 +98,25 @@ let mode=0,proc=0,step=0,selected='lower',individual='',isolated='',xray=false,l
 const anatomyLayers=()=>new Set(['skull','face','upper','lower','teeth'])
 let visible=anatomyLayers()
 const shown=key=>visible.has(key)&&(!isolated||key===isolated||key==='nerve')
-const mobile=()=>innerWidth<=960
 function closePanels(){
  for(const panel of all('.panel'))panel.classList.remove('open')
 }
+function openInfo(){
+ if(!mobile())return
+ if(document.body.classList.contains('focused'))$('focusView').click()
+ closePanels()
+ $('right').classList.add('open')
+}
+// A hidden panel does not accept scrollTop writes. Reset it on the next
+// visible layout, but keep the reading position for edits to the same step.
+let resetReading=false
+function resetInfo(){
+ resetReading=mobile()&&!$('right').classList.contains('open')
+ if(!resetReading)$('info').scrollTop=$('right').scrollTop=0
+}
 function panelState(){
  const active=document.querySelector('.panel.open')
+ if(resetReading&&active===$('right'))resetInfo()
  document.querySelector('main').classList.toggle('hasPanel',!!active)
  $('showLayers').setAttribute('aria-expanded',!!active&&['left','scenes'].includes(active.id))
  $('showInfo').setAttribute('aria-expanded',!!active&&['right','adjust'].includes(active.id))
@@ -135,24 +153,21 @@ function invalidate(){
  dirty=true
  requestFrame()
 }
-let resizePending=true,sideTools=null,mobileMenu=null
+let resizePending=true,mobileMenu=null
 function dimensions(){
  resizePending=true
  invalidate()
 }
 function resizeViewport(){
  resizePending=false
- const w=$('stage').clientWidth,h=$('stage').clientHeight
- // Only controls that actually enter the stage constrain the labels. Read
- // their positions at layout changes, not on each frame of a rotation.
- sideTools=mobileMenu=null
+ const w=stage.clientWidth,h=stage.clientHeight
+ // Only the floating menu can enter the stage. Read it on layout changes,
+ // never per frame during a rotation.
+ mobileMenu=null
  if(mobile()){
-  const stage=$('stage').getBoundingClientRect()
-  const tools=$('tools').getBoundingClientRect(),menu=$('mobile').getBoundingClientRect()
-  if(tools.width && tools.bottom>stage.top)
-   sideTools={right:tools.right-stage.left,bottom:tools.bottom-stage.top}
-  if(menu.width && menu.top<stage.bottom && menu.left<stage.right)
-   mobileMenu={left:menu.left-stage.left,top:menu.top-stage.top}
+  const bounds=stage.getBoundingClientRect(),menu=$('mobile').getBoundingClientRect()
+  if(menu.width && menu.top<bounds.bottom && menu.left<bounds.right)
+   mobileMenu={left:menu.left-bounds.left,top:menu.top-bounds.top}
  }
  const left=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('scenes'):$('left')).offsetWidth+(innerWidth>1250?24:16)
  const right=mobile()||document.body.classList.contains('focused')?0:(mode===4?$('adjust'):$('right')).offsetWidth+(innerWidth>1250?24:16)
@@ -420,7 +435,21 @@ function procedureTabs(){
  const main='<div class="tabs">'+buttons(tabs,proc===6?3:proc)+'</div>'
  return proc===3||proc===6?main+'<div class="tabs jawOptions">'+buttons(options,proc)+'</div>':main
 }
+// Keep a single set of playback controls. On phones the step buttons stay
+// outside the scrolling text, including when crossing a breakpoint mid-lesson.
+function placeStepNav(){
+ const nav=$('stepNav')
+ if(!nav)return
+ if(mobile())$('right').append(nav)
+ else $('play').parentNode.before(nav)
+}
+compactViewport.addEventListener('change',()=>{
+ orbit.connect(mobile()?stage:canvas)
+ placeStepNav()
+ dimensions()
+})
 function info(){
+ $('stepNav')?.remove()
  if(!mode){
   const [,en,text,note]=details[selected]
   const name=partTitle(selected,individual)
@@ -431,7 +460,7 @@ function info(){
   if(selected==='chin')$('info').insertAdjacentHTML('beforeend','<button class="footbtn" data-mode="5">查看颏成形术 →</button>')
  }else{
   const p=procedures[proc]
-  $('info').innerHTML=procedureTabs()+'<div class="tag">手术演示</div><h1>'+p.title+'</h1><div class="en">'+p.en+'</div><p>'+p.intro+'</p><div class="steps">'+p.steps.map(([title],i)=>'<button data-step="'+i+'" title="'+title+'" class="'+(i<=step?'on':'')+'"></button>').join('')+'</div><div class="stepTitle"><span>0'+(step+1)+' / 05</span><h2>'+p.steps[step][0]+'</h2></div><p>'+p.steps[step][1]+'</p>'+(proc===2&&step>=3?'<div class="row" style="margin-bottom:12px"><button data-back="0" class="'+(!back?'on':'')+'">前移</button><button data-back="1" class="'+(back?'on':'')+'">后移</button></div>':'')+'<div class="row"><button id="prev" '+(step===0?'disabled':'')+'>'+icon('chevron-left')+'上一步</button><button class="primary" id="next">'+(step===4?'重新演示':'下一步')+icon(step===4?'refresh-ccw':'chevron-right')+'</button></div><div class="row" style="margin-top:9px"><button id="play">'+icon(playing?'pause':'play')+(playing?'暂停播放':'自动播放')+'</button><button id="risk">'+icon('triangle-alert')+'风险与恢复</button></div><button class="footbtn" id="compare">'+icon('move-3d')+'查看术前与术后示意</button>'
+  $('info').innerHTML=procedureTabs()+'<div class="tag">手术演示</div><h1>'+p.title+'</h1><div class="en">'+p.en+'</div><p>'+p.intro+'</p><div class="steps">'+p.steps.map(([title],i)=>'<button data-step="'+i+'" title="'+title+'" class="'+(i<=step?'on':'')+'"></button>').join('')+'</div><div class="stepTitle"><span>0'+(step+1)+' / 05</span><h2>'+p.steps[step][0]+'</h2></div><p>'+p.steps[step][1]+'</p>'+(proc===2&&step>=3?'<div class="row" style="margin-bottom:12px"><button data-back="0" class="'+(!back?'on':'')+'">前移</button><button data-back="1" class="'+(back?'on':'')+'">后移</button></div>':'')+'<div class="row" id="stepNav"><button id="prev" '+(step===0?'disabled':'')+'>'+icon('chevron-left')+'上一步</button><button class="primary" id="next">'+(step===4?'重新演示':'下一步')+icon(step===4?'refresh-ccw':'chevron-right')+'</button></div><div class="row" style="margin-top:9px"><button id="play">'+icon(playing?'pause':'play')+(playing?'暂停播放':'自动播放')+'</button><button id="risk">'+icon('triangle-alert')+'风险与恢复</button></div><button class="footbtn" id="compare">'+icon('move-3d')+'查看术前与术后示意</button>'
  }
  if(mode&&newPlan()){
   const options=step===4?'<button id="brackets" class="'+(showBrackets?'on':'')+'">正畸托槽</button>':'<button id="profileButton" class="'+(showProfile&&!xray?'on':'')+'">面部轮廓</button>'
@@ -490,6 +519,7 @@ function info(){
    model()
   }
  }
+ placeStepNav()
  for(const el of all('[data-step]')){
   el.setAttribute('aria-label','第 '+(+el.dataset.step+1)+' 步 '+el.title)
   if(+el.dataset.step===step)el.setAttribute('aria-current','step')
@@ -498,6 +528,7 @@ function info(){
 }
 function pick(key,id=''){
  if(mode){setMode(0)}
+ resetInfo()
  selected=key
  individual=id
  const layer=layerOf(key)
@@ -545,6 +576,11 @@ function goStep(index,compare=false){
  selected=proc===5?'chin':proc===4?'face':proc===1?'upper':'lower'
  playTime=performance.now()
  sync()
+ if(mobile()&&$('right').classList.contains('open')){
+  const panel=$('info')
+  const heading=panel.querySelector(panel.clientHeight<100?'.stepTitle':'.steps')
+  panel.scrollTop+=heading.getBoundingClientRect().top-panel.getBoundingClientRect().top
+ }
  if(!compare&&(index===0||index===1||index===2||newPlan()&&index===4))orient()
  if(newPlan()&&index===3)orient(2)
  if(proc===5&&index===3)orient(['short','long'].includes(chinMove)?0:1)
@@ -558,6 +594,9 @@ function setMode(n,procedure=n===5?5:n===3?4:n===2?1:0,after){
  else enter()
 }
 function activateMode(n,procedure){
+ $('stepNav')?.remove()
+ closePanels()
+ resetInfo()
  if(document.body.classList.contains('focused'))$('focusView').click()
  simulator?.stop()
  prepareMode(n,procedure)
@@ -584,7 +623,6 @@ function activateMode(n,procedure){
   parts.forEach(p=>p.visible=false)
   plates.forEach(p=>p.visible=false)
   simulator.show()
-  closePanels()
   dimensions()
   orient()
   sync()
@@ -596,16 +634,17 @@ function activateMode(n,procedure){
  visible=anatomyLayers()
  if(mode)goStep(0)
  else{sync();orient()}
- closePanels()
 }
 function modal(html){
  $('modal').innerHTML=html
- $('modal').querySelector('h2').id='readingTitle'
+ const heading=$('modal').querySelector('h2')
+ $('readingTitle').textContent=heading.textContent
+ heading.remove()
  if(!$('reading').open)$('reading').showModal()
- $('reading').scrollTop=0
+ $('modal').scrollTop=0
 }
 const sources='<h2>模型与医学资料</h2><p>本图谱采用成年男性参考模型，包含独立颅面骨、28 颗恒牙和牙龈。神经、切面、固定件和骨段移动为教学示意。真实方案需结合个体影像、咬合与临床检查。</p><h3>解剖数据</h3><p>BodyParts3D, © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0 International. 采用 OMF Atlas 整理的 BodyParts3D 4.0 高分辨率网格，重新分层、着色并生成模拟截骨面。</p><a href="https://github.com/zuxine/OMFAtlas" target="_blank">OMF Atlas ↗</a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank">BodyParts3D ↗</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0 ↗</a><h3>医学阅读</h3><a href="https://www.baoms.org.uk/patients/procedures/26/maxillary_upper_jaw_osteotomy" target="_blank">英国口腔颌面外科医师协会 · 上颌截骨 ↗</a><a href="https://www.baoms.org.uk/patients/procedures/24/orthognathic_surgery" target="_blank">英国口腔颌面外科医师协会 · 下颌截骨 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/29481477/" target="_blank">下颌角截骨并发症回顾 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/11482616/" target="_blank">下颌角外板去除 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/20737177/" target="_blank">下牙槽神经骨内走行 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/18083422/" target="_blank">上下颌前牙区截骨与软组织变化 ↗</a><a href="https://pubmed.ncbi.nlm.nih.gov/23147305/" target="_blank">根尖下截骨与咬合评估 ↗</a>'
-const guide='<h2>使用说明</h2><h3>工具栏与专注</h3><p>点右上角的眼睛按钮或按 H，可以一起隐藏或显示上下两排工具栏。浏览器会记住你的选择。按 F 可单独收起两侧面板。</p><h3>查找、收藏与导出</h3><p>用「查找」直达结构、手术、CT 或照片。收藏可恢复当前教学视图，刷新页面后清除。「存图」只保存模型、标注和教学说明。CT 不参与收藏或导出。</p><h3>键盘操作</h3><p>/ 查找　1–4 切换方向　+ / − 缩放　R 重置视图　F 专注　[ / ] 上一步与下一步。用 Tab 选中模型后，方向键可旋转。Esc 关闭面板或退出专注。</p><h3>旋转、放大与平移</h3><p>拖动模型旋转，滚轮或双指捏合缩放。鼠标右键拖动或双指滑动可平移。底部按钮可以切换观察方向、自动旋转或重置视图。</p><h3>分层与拆解</h3><p>点击骨骼、牙齿或标注查看结构说明。点击眼睛图标隐藏或显示对应层。拖动拆解滑块，观察各块骨骼与牙列的相对位置。</p><h3>神经与手术</h3><p>神经透视会同时打开神经层和骨骼透视。黄色线条表示部分感觉神经的示意走行。手术页面可逐步播放，点击进度条跳至对应步骤。橙色表示即将分离的骨段。</p><button class="footbtn" id="guideLesson">阅读或打印文字讲义</button><button class="footbtn" id="guideSources">模型与医学资料 ↗</button>'
+const guide='<h2>使用说明</h2><h3>工具栏与专注</h3><p>点右上角的眼睛按钮或按 H，可以一起隐藏或显示上下两排工具栏。浏览器会记住你的选择。按 F 可单独收起两侧面板。</p><h3>查找、收藏与导出</h3><p>用「查找」直达结构、手术、CT 或照片。收藏可恢复当前教学视图，刷新页面后清除。「存图」只保存模型、标注和教学说明。CT 不参与收藏或导出。</p><h3>键盘操作</h3><p>/ 查找　1–4 切换方向　+ / − 缩放　R 重置视图　F 专注　[ / ] 上一步与下一步。用 Tab 选中模型后，方向键可旋转。Esc 关闭面板或退出专注。</p><h3>旋转、放大与平移</h3><p>单指拖动旋转，双指开合缩放，双指同向滑动平移。轻点结构标注可打开讲解。使用鼠标时，滚轮缩放，右键拖动平移。底部按钮可以切换观察方向、自动旋转或重置视图。</p><h3>分层与拆解</h3><p>点击骨骼、牙齿或标注查看结构说明。点击眼睛图标隐藏或显示对应层。拖动拆解滑块，观察各块骨骼与牙列的相对位置。</p><h3>神经与手术</h3><p>神经透视会同时打开神经层和骨骼透视。黄色线条表示部分感觉神经的示意走行。手术页面可逐步播放，点击进度条跳至对应步骤。橙色表示即将分离的骨段。</p><button class="footbtn" id="guideLesson">阅读或打印文字讲义</button><button class="footbtn" id="guideSources">模型与医学资料 ↗</button>'
 $('spread').oninput=e=>{
  const before=spread
  spread=+e.target.value/100
@@ -628,7 +667,7 @@ document.addEventListener('click',e=>{
  const d=btn.dataset,id=btn.id
  if(d.mode!==undefined)setMode(+d.mode)
  else if(d.proc!==undefined){
-  setMode(2,+d.proc,()=>{if(mobile())$('right').classList.add('open')})
+  setMode(2,+d.proc,openInfo)
  }
  else if(d.chin){
   playing=false
@@ -745,9 +784,8 @@ document.addEventListener('click',e=>{
   const opened=target.classList.contains('open')
   closePanels()
   target.classList.toggle('open',!opened)
-  if((proc===5||newPlan())&&!opened&&target.id==='right')target.scrollTop=0
  }
- if(mobile()&&d.pick){closePanels();$('right').classList.add('open')}
+ if(d.pick)openInfo()
  if(d.eye||d.proc!==undefined||d.chin||d.step!==undefined||id==='next'||id==='prev'||id==='isolate'||id==='nerve'||d.pick){
   const selector=id?'#'+id:['eye','proc','chin','step','pick'].filter(k=>k in d).map(k=>'[data-'+k+'="'+d[k]+'"]').join('')
   if(e.detail===0&&selector)document.querySelector(selector)?.focus({preventScroll:true})
@@ -763,27 +801,40 @@ const ray=new T.Raycaster()
 ray.firstHitOnly=true
 const pinNodes=labelPool($('pins'))
 let start
-canvas.onpointerdown=e=>{
- start=e.isPrimary&&e.button===0?[e.clientX,e.clientY,e.pointerId]:null
+stage.addEventListener('pointerdown',e=>{
+ const pin=e.target.closest('[data-pick]')
+ const stopping=mobile()&&orbit.autoRotate&&!pin
+ const valid=mode!==4&&!stopping&&e.isPrimary&&e.button===0&&(e.target===canvas||pin&&mobile())
+ // Capture on the stable ancestor even if this particular label rotates away.
+ if(pin&&mobile())stage.setPointerCapture(e.pointerId)
+ start=valid?{x:e.clientX,y:e.clientY,id:e.pointerId,pin,threshold:e.pointerType==='touch'?8:5}:null
+},true)
+stage.onpointercancel=()=>{start=null}
+const moved=e=>Math.hypot(start.x-e.clientX,start.y-e.clientY)>start.threshold
+stage.onpointermove=e=>{
+ if(start&&start.id===e.pointerId&&moved(e))start=null
 }
-canvas.onpointercancel=()=>{start=null}
-canvas.onpointermove=e=>{
- if(start&&Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>5)start=null
-}
-canvas.onpointerup=e=>{
- if(mode===4)return
- if(!start||start[2]!==e.pointerId||Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>5)return
+stage.onpointerup=e=>{
+ if(!start||start.id!==e.pointerId)return
+ const {pin}=start,dragged=moved(e)
  start=null
- if(mode){if(mobile()){$('left').classList.remove('open');$('right').classList.add('open')}return}
+ if(dragged)return
+ if(pin){
+  if(pin.isConnected&&e.target!==pin)pin.click()
+  return
+ }
+ if(mode){
+  if(!document.body.classList.contains('focused'))openInfo()
+  return
+ }
  const rect=canvas.getBoundingClientRect()
  ray.setFromCamera(new T.Vector2((e.clientX-rect.x)/rect.width*2-1,1-(e.clientY-rect.y)/rect.height*2),camera)
  const hits=ray.intersectObjects(parts.filter(p=>p.visible),false)
  const hit=xray?hits.find(h=>h.object.userData.key==='nerve')||hits[0]:hits[0]
  if(hit){
   const {key,id,kind}=hit.object.userData
-  if(mobile())closePanels()
   pick(kind||key,id)
-  if(mobile())$('right').classList.add('open')
+  openInfo()
  }
 }
 function pins(){
@@ -835,7 +886,7 @@ function pins(){
   if(Math.abs(p.x)>.95||Math.abs(p.y)>.92)continue
   const x=(p.x+1)*w/2,y=(1-p.y)*h/2
   const left=dir*side<0
-  const available=left?x-(sideTools&&y<sideTools.bottom+18?sideTools.right:0):w-x
+  const available=left?x:w-x
   const buttonWidth=title.length*(mobile()?11:12)+(mobile()?22:28)
   const len=Math.min(mobile()?Math.max(42,available-buttonWidth-12):mode?136:Math.max(85,available-w*.13),available-Math.max(buttonWidth,mobile()?0:95))
   if(len<16||y<(mobile()?18:66)||y>h-(mobile()?18:84)||placed.some(p=>Math.abs(p.y-y)<pinSpacing&&p.left===left))continue
@@ -934,7 +985,7 @@ function locate(key,id=''){
    tween.zoom=arch?2.2:1.48
   }
  }
- if(mobile())$('right').classList.add('open')
+ openInfo()
 }
 function viewTitle(){
  if(mode===4)return simulator.title()

@@ -55,6 +55,7 @@
 #ctCanvas:focus-visible{outline:2px solid #62e6ce88;outline-offset:-2px}
 .ctRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #ctControls h2{font-size:20px;margin-bottom:18px}
+#ct #ctBack{display:none}
 #ctControls .ctRow{margin:12px 0}
 #ctControls .ctRow button{flex:1;padding:7px 6px}
 #ctControls p,#ctCases p{margin:12px 0;line-height:1.7}
@@ -92,65 +93,72 @@ body>header nav button{padding-inline:clamp(4px,calc((100vw - 800px)/32),14px)}
 #ctCases,#ctControls{padding:16px 12px}
 #ctViews button{padding:5px 8px}
 }
-@media(max-width:900px){
+@media(max-width:960px),(max-width:1180px) and (max-height:540px){
+#ct{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#ctImport{padding:16px}
+#ct #ctImport button{min-height:42px}
 #ctWork{display:flex;flex-direction:column;overflow:hidden}
-#ctPanels{display:block;overflow:auto;overscroll-behavior:contain;background:#121f2d;flex:1;min-height:0}
+#ctPanels{display:block;overflow:auto;overscroll-behavior:contain;background:#121f2d;flex:1;min-width:0;min-height:0}
 #ctStage{flex:none;height:50%}
-#ct #ctExpand{right:6px;top:6px;min-height:29px;padding:4px 6px;font-size:11px}
+#ct #ctExpand{right:6px;top:4px;min-height:32px;padding:4px 6px;font-size:11px}
+#ctCompare{bottom:48px}
+#ctCompare b{padding:8px 0 0 12px;text-align:left;font-size:12px}
 #ctCases,#ctControls{flex:none;overflow:visible;padding:14px 18px}
 #ctScenarios{grid-template-columns:repeat(5,1fr)}
 #ctScenarios button{justify-content:center;padding:8px 5px}
 #ctCases h3{font-size:14px;margin-bottom:8px}
 #ctCases h3:not(:first-child){margin-top:14px}
 #ctCases details{margin-top:12px;padding-top:10px}
+#ctCases details summary{display:flex;align-items:center;gap:5px;min-height:38px;padding:0}
+#ctCases details summary:before{content:"▸"}
+#ctCases details[open] summary:before{content:"▾"}
 #ctControls{border-top:1px solid var(--border)}
-#ctControls h2{font-size:17px;margin-bottom:10px}
+#ctHeading{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px}
+#ctControls h2{font-size:16px;margin:0}
+#ct #ctBack{display:flex;color:var(--mint)}
 #ct header{height:50px;gap:6px;padding:0 9px}
 #ct header strong{font-size:14px;margin-right:auto}
 #ct header span{display:none}
-#ct button{padding:5px 8px;font-size:12px}
-#ctViews{bottom:8px}
+#ct button{padding:5px 8px;font-size:12px;min-height:36px;touch-action:manipulation}
+#ct input[type=range]{height:34px;touch-action:pan-y}
+#ctApply,#ctCombined label{min-height:34px}
+#ctViews{bottom:6px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;width:min(420px,100% - 10px);margin-inline:auto}
+#ct #ctViews button{min-width:0;padding-inline:0}
 #ctStatus,#ct footer{font-size:11px;padding:5px 10px}
 }
 @media(max-width:620px){
 #ctStage{height:52%}
-#ctCompare{flex-direction:column;bottom:48px}
-#ctCompare b{padding-top:8px;font-size:12px}
+#ctCompare{flex-direction:column}
 #ctCompare b+b{border-left:0;border-top:1px solid #ffffff24}
 #ctScenarios{display:flex;flex-wrap:wrap;gap:5px}
 #ct #ctScenarios button{flex:auto;padding:5px 8px;justify-content:center}
 #ctCases h3{display:none}
 #ctCases .ctRow{margin-top:8px}
-#ctCompare b{text-align:left;padding-left:12px}
-#ctCases details summary{padding:0}
 #ctCases details,#ctControls p,#ctCases p{margin-block:8px}
 #ctControls,#ctCases{padding:10px 14px}
 #ctControls .ctAmount{margin-top:12px}
-#ctStage #ctViews{bottom:6px}
 #ctOpen svg{display:none}
 }
-@media(min-width:461px) and (max-width:900px) and (max-height:540px){
+/* Side-by-side CT views share a caption strip, clear of the rendered
+   volume. ct-scene uses the same insets for drawing and touch picking. */
+@media(min-width:621px) and (max-width:960px),(min-width:461px) and (max-width:1180px) and (max-height:540px){
+ #ctStage{--view-top:40px}
+ #ctCompare{flex-direction:row}
+ #ctCompare b{min-width:0;padding:11px 34px 0 0;text-align:center;font-size:11px;line-height:14px}
+ #ctCompare b+b{padding:11px 0 0 34px;border-top:0;border-left:1px solid #ffffff24}
+ #ct #ctExpand{left:50%;right:auto;transform:translateX(-50%)}
+}
+@media(min-width:461px) and (max-width:1180px) and (max-height:540px){
  #ctWork{flex-direction:row}
- #ctStage{height:100%;width:55%;--view-top:36px}
- #ctCompare{flex-direction:row;bottom:48px}
- #ctCompare b{padding:32px 0 0;text-align:center;font-size:11px}
- #ctCompare b+b{border-top:0;border-left:1px solid #ffffff24}
+ #ctStage{height:100%;width:55%}
  #ctControls,#ctCases{padding:10px 12px}
  #ctScenarios{display:flex;flex-wrap:wrap;gap:5px}
  #ct #ctScenarios button{flex:auto;padding:5px 6px;justify-content:center}
  #ctCases h3{display:none}
  #ctCases .ctRow{margin-top:8px}
- #ctViews{gap:3px}
- #ctViews button{padding:3px 5px}
- #ct #ctExpand{top:4px;right:4px;min-height:26px}
 }
 @media(min-width:461px) and (max-width:560px) and (max-height:540px){
  #ct .ctEnds,#ct #ctDirections{display:grid;grid-template-columns:repeat(2,1fr)}
  #ct .ctSlider{grid-template-columns:62px minmax(32px,1fr) 48px;gap:4px}
-}
-@media(max-width:620px) and (max-height:540px),(max-width:380px){
- #ct #ctViews{gap:3px}
- #ct #ctViews button{padding-inline:4px}
- #ct #ctZoomIn,#ct #ctZoomOut{min-width:30px}
 }
 @media(max-width:380px){#ct header strong{font-size:12px}#ct header{gap:4px;padding-inline:6px}#ct button{padding-inline:6px}}

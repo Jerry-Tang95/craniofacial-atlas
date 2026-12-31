@@ -290,11 +290,21 @@ with sync_playwright() as pw:
     combined = download('#photoAll')
     assert combined.shape[0] > combined.shape[1]
     assert p.input_value('[data-level="1"]') == '80'
+    for width,height in [(390,844),(568,320)]:
+        p.set_viewport_size({'width':width,'height':height})
+        click('#photoTargets button')
+        click('#photoCompare')
+        assert p.evaluate("""()=>['#originalPhoto','#alteredPhoto','#photoCompare'].every(id=>{
+            const el=document.querySelector(id),r=el.getBoundingClientRect()
+            return r.width>0&&r.top>=0&&r.bottom<=innerHeight+1
+        })"""), ('lost photo preview while comparing',width)
+        assert p.locator('.photoPoint:visible').count()==1
+    p.set_viewport_size({'width':1440,'height':900})
     click('#forgetPhotos')
     assert p.locator('#photoUndo').is_disabled() and p.locator('#photoAll').is_disabled()
     click('#photoExit')
     print('photo undo, redo, keyboard calibration and combined PNG passed')
-    for width, height in [(320, 480), (320, 640), (390, 844), (461, 320), (568, 320), (650, 360), (844, 390), (768, 1024), (960, 700), (961, 720), (1024, 768), (1164, 740), (1280, 720), (1321, 800), (1366, 768)]:
+    for width, height in [(320, 480), (320, 640), (390, 844), (420, 310), (461, 320), (568, 320), (650, 360), (844, 390), (1024, 460), (768, 1024), (960, 700), (961, 720), (1024, 768), (1164, 740), (1280, 720), (1321, 800), (1366, 768)]:
         p.set_viewport_size({'width': width, 'height': height})
         click('#nav [data-mode="4"]')
         p.wait_for_timeout(400)
@@ -311,12 +321,23 @@ with sync_playwright() as pw:
                 && brand.right<=actions.left && (brand.bottom<=nav.top || brand.right<=nav.left)
                 && (actions.bottom<=nav.top || nav.right<=actions.left)
         }"""), ('header controls overlap',width)
-        if width <= 960:
+        if width <= 960 or (width <= 1180 and height <= 540):
             assert p.evaluate("""()=>{
                 const a=document.querySelector('#dock').getBoundingClientRect()
                 const b=document.querySelector('#mobile').getBoundingClientRect()
                 return a.bottom<=b.top||a.right<=b.left
             }"""), ('view controls overlap',width)
+            if height<=540:
+                for hidden in (False,True):
+                    if hidden:click('#toggleTools')
+                    p.wait_for_function("""()=> {
+                        const r=document.querySelector('#view').getBoundingClientRect()
+                        return r.height>=110&&['#tools','#dock','#mobile'].every(id=>{
+                            const b=document.querySelector(id).getBoundingClientRect()
+                            return !b.width||b.right<=r.left+1||r.right<=b.left+1||r.bottom<=b.top+1||b.bottom<=r.top+1
+                        })
+                    }""",timeout=3000)
+                click('#toggleTools')
             click('#showInfo')
             shot(f'adjust{width}')
             box = p.locator('#adjust').bounding_box()
@@ -328,7 +349,7 @@ with sync_playwright() as pw:
                 assert (side[:,:,0] > 130).sum() > 500, (width, 'model hidden')
             click('#showInfo')
         click('#nav [data-mode="0"]')
-        if width <= 960:
+        if width <= 960 or (width <= 1180 and height <= 540):
             click('#showInfo')
             assert p.locator('#info .en+p').is_visible()
             click('#showInfo')
@@ -466,8 +487,49 @@ with sync_playwright() as pw:
         assert p.is_visible('#right') and p.inner_text('#info h1')=='下颌角'
         p.locator('#showInfo').tap()
         assert p.is_hidden('#right')
-        p.close()
+        # The first contact can land on a moving label. A gesture must not
+        # trigger the detail action or degrade into a single-finger rotation.
+        p.locator('#toggleTools').tap()
+        p.locator('#reset').tap()
+        base=canvas()
+        angle=p.locator('#pins [data-pick="angle"]')
+        r=angle.bounding_box()
+        x,y=r['x']+r['width']/2,r['y']+r['height']/2
+        touch('Start',[(x,y),(x-120,y)])
+        for d in range(8,54,8):touch('Move',[(x,y),(x-120-d,y)])
+        touch('End',[])
+        assert (canvas()[:,:,0]>145).sum()>(base[:,:,0]>145).sum()*1.15
+        assert p.is_hidden('#right')
+        p.locator('#reset').tap()
+        p.locator('#focusView').tap()
+        angle.tap()
+        assert p.is_visible('#right') and p.is_visible('#mobile')
+        assert p.get_attribute('#focusView','aria-pressed')=='false'
         print('emulated single-touch drag, pinch zoom, landscape labels and tap passed')
+
+        def reachable(selector):
+            return p.locator(selector).evaluate("""el=>{
+                const r=el.getBoundingClientRect()
+                return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            }""")
+        click('#nav [data-mode="1"]')
+        click('#showInfo')
+        for w,h in [(568,320),(390,844),(461,320)]:
+            p.set_viewport_size({'width':w,'height':h})
+            p.locator('#info').evaluate('e=>e.scrollTop=e.scrollHeight')
+            assert reachable('#next')
+            p.locator('#next').tap()
+            assert reachable('.stepTitle') and reachable('#next')
+        p.locator('#risk').tap()
+        p.locator('#modal').evaluate('e=>e.scrollTop=e.scrollHeight')
+        assert reachable('#close')
+        p.locator('#close').tap()
+        click('#showInfo')
+        click('#nav [data-mode="3"]')
+        click('#showInfo')
+        assert reachable('#info h1') and p.locator('#info').evaluate('e=>e.scrollTop')==0
+        p.close()
+        print('mobile procedure navigation, dialog and panel scrolling passed')
     for js in (True,False):
         p=new_page(viewport={'width':320,'height':640},java_script_enabled=js)
         if js:
