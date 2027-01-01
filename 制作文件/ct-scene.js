@@ -27,8 +27,7 @@ function layer(data,material,cutFrame){
  const before=new T.Mesh(original,material)
  const after=new T.Mesh(adjusted,material)
  const cut=cutFrame?cutDisplay(after,cutFrame,material,original.attributes.position.array):null
- let chin,chinScale=0
- let arc=0,fixedArc=0
+ let plans,chinProgress=0
  const base=original.attributes.position.array
  const position=adjusted.attributes.position
  const edits=new Map()
@@ -48,16 +47,12 @@ function layer(data,material,cutFrame){
   updateNormals(adjusted)
   updateBounds(adjusted)
  }
- return {before,after,
-  prepare(frame,plans,skin,mode){
+ return {before,after,available:cut?.available,
+  prepare(frame,currentPlans,skin,mode){
+   plans=currentPlans
    active=mode
    stroke=null
    needsBlend=true
-   chin=plans.chin.settings
-   chinScale=mode!=='chin'&&plans.chin.included?plans.chin.progress/100:0
-   const angle=plans.angle
-   arc=mode==='angle'?angle.settings.arc:0
-   fixedArc=mode!=='angle'&&angle.included?angle.settings.arc*angle.progress/100:0
    fixed.fill(0)
    // Keep all other edits fixed while the current slider, brush or playback runs.
    for(const plan of Object.values(plans)){
@@ -69,7 +64,6 @@ function layer(data,material,cutFrame){
    if(mode)addDisplacement(field,base,frame,plans[mode].settings,skin,1)
   },
   refresh(frame,settings,skin){
-   if(settings.mode==='angle')arc=settings.arc
    field.fill(0)
    addDisplacement(field,base,frame,settings,skin,1)
   },
@@ -78,11 +72,17 @@ function layer(data,material,cutFrame){
    // Rigid chin movement changes the cut object, not the base surface.
    if(needsBlend||active!=='chin'||!cut)blend(amount,edits.get(active)?.mask,fixedScale)
    needsBlend=false
-   const movement=active==='chin'?amount:chinScale*fixedScale
-   cut?.update(arc*amount+fixedArc*fixedScale,edits.get('angle')?.mask,stage,active,chin,movement,edits.get('chin')?.mask)
+   if(!cut)return
+   const scale=key=>active===key?amount:plans[key].included?plans[key].progress/100*fixedScale:0
+   const {angle,cheek,chin}=plans
+   chinProgress=scale('chin')
+   const shift=cheek.settings.method==='malar'?-cheek.settings.inset*scale('cheek'):0
+   cut.update(angle.settings.arc*scale('angle'),edits.get('angle')?.mask,stage,active,
+    chin.settings,chinProgress,edits.get('chin')?.mask,angle.settings.method==='curve',shift,edits.get('cheek')?.mask)
   },
-  animate(amount,stage){
-   cut?.animate(stage,active,chin.forward*amount,chin.length*amount)
+  animate(stage){
+   const chin=plans.chin.settings
+   cut?.animate(stage,active,chin.forward*chinProgress,chin.length*chinProgress)
   },
   begin(){stroke=null},
   paint(point,radius){
@@ -92,9 +92,12 @@ function layer(data,material,cutFrame){
    const {mask,history}=edits.get(active)
    let changed=false
    const pos=position.array
+   const malar=cut&&active==='cheek'&&plans.cheek.settings.method==='malar'
    for(let i=0;i<mask.length;i++){
     const j=i*3
-    const a=pos[j]-point.x,b=pos[j+1]-point.y,c=pos[j+2]-point.z
+    const b=pos[j+1]-point.y,c=pos[j+2]-point.z
+    if(b*b+c*c>=radius*radius)continue
+    const a=pos[j]-point.x+(malar?cut.brushOffset(i):0)
     const dist=a*a+b*b+c*c
     if(dist>=radius*radius)continue
     const f=1-Math.sqrt(dist)/radius
@@ -119,9 +122,7 @@ function layer(data,material,cutFrame){
     mask[i]=value
     changed=true
    }
-   // Only the angle brush modifies the partition. Chin strokes move a
-   // previously separated piece and reuse its indices.
-   if(changed&&active==='angle')cut?.invalidate()
+   if(changed)cut?.invalidate(active)
    return changed
   },
   history(){return edits.get(active)?.history.length||0},
@@ -138,9 +139,9 @@ function layer(data,material,cutFrame){
     if(!edit.history.length&&!edit.mask.some(Boolean))edits.delete(active)
     stroke=null
    }
-   if(active==='angle')cut?.invalidate()
+   cut?.invalidate(active)
   },
-  clearBrush(key){stroke=null;edits.delete(key);cut?.invalidate()},
+  clearBrush(key){stroke=null;edits.delete(key);cut?.invalidate(key)},
   dispose(){
    cut?.dispose()
    original.dispose()
@@ -247,12 +248,15 @@ export function createScene({boneMaterial},onEdit,onContext){
  function view(name,focus=false){
   const dir={front:[0,.01,1],left:[1,.01,0],right:[-1,.01,0],oblique:[.58,.02,1]}[name]
   orbit.target.copy(center)
-  if(focus){
+  if(focus==='cheek'){
+   orbit.target.set(frame.x,frame.z+frame.cheekHeight,-frame.cheekDepth)
+   if(name==='oblique')dir.splice(0,3,1,.02,.7)
+  }else if(focus){
    const chin=name==='oblique'
    orbit.target.set(frame.x,frame.z+frame.width*(chin?.16:.29),-(frame.front+frame.depth*(chin?.22:.54)))
   }
   camera.position.copy(orbit.target).addScaledVector(new T.Vector3(...dir).normalize(),800)
-  camera.zoom=focus?span/(frame.width*1.25):1
+  camera.zoom=focus==='cheek'?span/Math.max(110,frame.face.width):focus?span/(frame.width*1.25):1
   camera.updateProjectionMatrix()
   orbit.update()
   draw()
@@ -299,6 +303,7 @@ export function createScene({boneMaterial},onEdit,onContext){
   }
   resize()
   view('oblique')
+  return layers.bone.available
  }
  function select(key){
   // Only prepare the optional external surface when explicitly requested.
@@ -327,7 +332,7 @@ export function createScene({boneMaterial},onEdit,onContext){
  }
  function animate(stage){
   if(pending)schedule.flush()
-  current.animate(amount,stage)
+  current.animate(stage)
   schedule()
   schedule.flush()
  }

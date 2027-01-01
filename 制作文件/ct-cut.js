@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {cheekProfile,longCurveProfile} from './ct-contours.js'
 import {updateNormals} from './mesh-math.js'
 
 // A display-only contour. Measure the lower profile on each side of
@@ -55,16 +56,64 @@ export function chinAmounts(frame,settings,progress){
  return {height,trim}
 }
 
+// The two cheek cuts face different directions. Project each loop onto
+// the coordinate plane with the largest enclosed area before triangulating.
+function capPoints(loop,positions,cheek){
+ let axis=2
+ if(cheek){
+  const area=[0,0,0]
+  for(let j=0;j<loop.length;j++){
+   const a=loop[j]*3,b=loop[(j+1)%loop.length]*3
+   for(let k=0;k<3;k++){
+    const u=(k+1)%3,v=(k+2)%3
+    area[k]+=positions[a+u]*positions[b+v]-positions[a+v]*positions[b+u]
+   }
+  }
+  for(let i=0;i<2;i++)if(Math.abs(area[i])>Math.abs(area[axis]))axis=i
+ }
+ return loop.map(i=>new T.Vector2(positions[3*i+(axis+1)%3],positions[3*i+(axis+2)%3]))
+}
+
+// Ear clipping can span most of a long, curved cut with a single flat
+// triangle. Flip interior diagonals only inside convex quadrilaterals,
+// preserving the rim and favoring local connections across the cut.
+function refineCap(triangles,points){
+ const n=points.length
+ function side(a,b,c){
+  const p=points[a],q=points[b],r=points[c]
+  return (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
+ }
+ for(let pass=0;pass<16;pass++){
+  const edges=new Map(),changed=new Set()
+  for(const tri of triangles){
+   for(let i=0;i<3;i++){
+    const a=tri[i],b=tri[(i+1)%3],c=tri[(i+2)%3]
+    const match=edges.get(b*n+a)
+    if(!match){edges.set(a*n+b,[tri,c]);continue}
+    const [other,d]=match
+    if(changed.has(other)||side(c,d,a)*side(c,d,b)>=0)continue
+    if(points[c].distanceToSquared(points[d])>=points[a].distanceToSquared(points[b]))continue
+    tri.splice(0,3,c,a,d)
+    other.splice(0,3,d,b,c)
+    changed.add(tri)
+    changed.add(other)
+    break
+   }
+  }
+  if(!changed.size)break
+ }
+}
+
 // Each crossing is shared by its two adjacent triangles. The retained
 // surface and the fragment use exactly the same boundary coordinates.
-export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
+export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0,mid=0,cheek=false,curve=false){
  const distance=new Float32Array(scores.length)
  const owners=new Uint8Array(scores.length)
  for(let i=0;i<scores.length;i++){
-  const angle=depth?scores[i]-depth*(mask?1-mask[i]:1):40
+  const angle=cheek?scores[i]:depth?scores[i]-depth*(mask?1-mask[i]:1):40
   const center=chinHeight?chin[i]-chinHeight:40
   distance[i]=Math.min(angle,center)
-  owners[i]=center<angle?2:vertices[3*i]>0?1:0
+  owners[i]=center<angle?2:vertices[3*i]>mid?1:0
  }
  const edges=new Map(),crossings=[],pieces=[[],[],[]],links=new Map()
  // Almost all triangles survive a local cut. Avoid repeatedly growing
@@ -132,9 +181,11 @@ export function splitAngle(vertices,faces,scores,depth,mask,chin,chinHeight=0){
    if(!exits.length)links.delete(id)
    id=next
   }while(id!==first)
-  const points=loop.map(i=>new T.Vector2(positions[3*i],positions[3*i+1]))
+  const points=capPoints(loop,positions,cheek)
   const cap=caps[crossings[first-scores.length][3]]
-  for(const tri of T.ShapeUtils.triangulateShape(points,[]))cap.push(...tri.map(i=>loop[i]))
+  const triangles=T.ShapeUtils.triangulateShape(points,[])
+  if(curve&&cap!==caps[2])refineCap(triangles,points)
+  for(const tri of triangles)cap.push(...tri.map(i=>loop[i]))
  }
  return {positions,crossings,kept:kept.subarray(0,used),pieces,caps,rim}
 }
@@ -146,10 +197,135 @@ function interpolate(array,crossings){
  }
 }
 
+// Keep only the triangles touched by either cheek in a small local buffer.
+// The remaining global indices are shared with the lower-jaw cut pass.
+function cheekDisplay(after,frame,base,material,capMaterial,traceMaterial){
+ const faces=after.geometry.index.array
+ const profile=cheekProfile(base,faces,frame)
+ if(!profile)return null
+ const ids=[],local=[],lookup=new Map(),rest=new Uint32Array(faces.length)
+ let count=0
+ for(let i=0;i<faces.length;i+=3){
+  const a=faces[i],b=faces[i+1],c=faces[i+2]
+  if(profile.scores[a]>=0&&profile.scores[b]>=0&&profile.scores[c]>=0){
+   rest[count++]=a;rest[count++]=b;rest[count++]=c
+   continue
+  }
+  for(const id of [a,b,c]){
+   if(!lookup.has(id)){
+    lookup.set(id,ids.length)
+    ids.push(id)
+   }
+   local.push(lookup.get(id))
+  }
+ }
+ const vertices=new Float32Array(ids.length*3)
+ const scores=new Float32Array(ids.length)
+ const margin=new Float32Array(ids.length)
+ const horizontal=new Float32Array(ids.length)
+ for(let j=0;j<ids.length;j++){
+  const i=ids[j]
+  vertices.set(base.subarray(3*i,3*i+3),3*j)
+  scores[j]=profile.scores[i]
+  margin[j]=profile.margin[i]
+  horizontal[j]=profile.horizontal[i]
+ }
+ const split=field=>splitAngle(vertices,local,field,1,null,null,0,frame.x,true)
+ const fixed=split(scores)
+ if(!fixed)return null
+ const group=new T.Group()
+ after.add(group)
+ const highlight=new T.MeshStandardMaterial({color:0xf29954,roughness:.8,side:T.DoubleSide})
+ function surface(shape,moving){
+  const part=new T.Group()
+  const position=new T.BufferAttribute(shape.positions,3)
+  function add(indices,mat){
+   const geometry=new T.BufferGeometry()
+   geometry.setAttribute('position',position)
+   geometry.setIndex(ArrayBuffer.isView(indices)?new T.BufferAttribute(indices,1):indices)
+   const object=mat===traceMaterial?new T.LineSegments(geometry,mat):new T.Mesh(geometry,mat)
+   object.frustumCulled=false
+   part.add(object)
+   return object
+  }
+  const main=add(moving?shape.pieces[0].concat(shape.pieces[1]):shape.kept,material)
+  const caps=add(shape.caps[0].concat(shape.caps[1]),capMaterial)
+  add(shape.rim,traceMaterial).renderOrder=1
+  group.add(part)
+  return {
+   update(shift,mask,preview){
+    const src=after.geometry.attributes.position.array
+    for(let i=0;i<ids.length;i++){
+     const j=ids[i],sign=vertices[3*i]>frame.x?1:-1
+     position.array[3*i]=src[3*j]+sign*shift*(mask?1-mask[j]:1)
+     position.array[3*i+1]=src[3*j+1]
+     position.array[3*i+2]=src[3*j+2]
+    }
+    interpolate(position.array,shape.crossings)
+    position.needsUpdate=true
+    main.material=preview?highlight:material
+    for(const obj of [main,caps]){
+     obj.geometry.boundingSphere=null
+     updateNormals(obj.geometry)
+    }
+   },
+   dispose(){
+    group.remove(part)
+    for(const item of part.children)item.geometry.dispose()
+   }
+  }
+ }
+ const stationary=surface(fixed,false)
+ let mobile,lastGap,lastMask,offset=0,paint
+ group.visible=false
+ return {
+  rest:rest.subarray(0,count),
+  brushOffset(i){
+   const k=lookup.get(i)
+   if(k===undefined||scores[k]>=0)return 0
+   return (vertices[3*k]>frame.x?1:-1)*offset*(paint?1-paint[i]:1)
+  },
+  update(shift,mask){
+   group.visible=!!shift
+   offset=shift
+   paint=mask
+   if(!shift)return
+   // A second L-shaped edge leaves clearance for medial travel. The
+   // posterior arch cut stays in the same plane on both sides of the gap.
+   const gap=Math.max(0,-shift)
+   if(lastGap!==gap||lastMask!==mask){
+    const field=scores.map((s,i)=>Math.max(s,horizontal[i]+gap*margin[i]*(mask?1-mask[ids[i]]:1)))
+    const moving=split(field)
+    mobile?.dispose()
+    const complete=moving&&moving.pieces[0].length&&moving.pieces[1].length
+    mobile=surface(complete?moving:fixed,true)
+    lastGap=gap
+    lastMask=mask
+   }
+   stationary.update(0)
+  },
+  animate(stage){
+   if(!offset)return
+   const preview=stage>=0&&stage<.96
+   const t=preview?Math.min(1,stage/.96):1
+   const lift=Math.sin(t*Math.PI)*9
+   mobile?.update(offset*t+lift,paint,preview)
+  },
+  invalidate(){lastGap=null},
+  dispose(){
+   stationary.dispose()
+   mobile?.dispose()
+   highlight.dispose()
+   after.remove(group)
+  }
+ }
+}
+
 export function cutDisplay(after,frame,material,base){
  const original=after.geometry
  const profile=angleProfile(base,frame)
  const chin=chinProfile(base,frame)
+ const curve=longCurveProfile(base,frame)
  const capMaterial=new T.MeshStandardMaterial({color:0xc78358,side:T.DoubleSide,roughness:.85})
  const traceMaterial=new T.LineBasicMaterial({color:0x52ffdf,depthTest:true})
  material.polygonOffset=true
@@ -160,9 +336,18 @@ export function cutDisplay(after,frame,material,base){
  capMaterial.polygonOffsetUnits=2
  const group=new T.Group()
  after.add(group)
+ const cheek=cheekDisplay(after,frame,base,material,capMaterial,traceMaterial)
+ let useCurve=false,useCheek=false
  let shape,depth=0,mask,mesh,blocks,trace,chinMask,chinHeight=0,shorten,lower
  const caps=[]
  function clear(){
+  // A cheek-only cut borrows both attributes from the uncut surface.
+  // Disposing their GL buffers would leave its cached vertex bindings
+  // pointing at old positions when a user switches back to width edits.
+  if(mesh&&!shape){
+   mesh.geometry.deleteAttribute('position')
+   mesh.geometry.deleteAttribute('normal')
+  }
   group.traverse(object=>object.geometry?.dispose())
   group.clear()
   caps.length=0
@@ -178,10 +363,25 @@ export function cutDisplay(after,frame,material,base){
   chinHeight=height
   chinMask=centerMask
   shorten=trim
-  if(!amount&&!height)return
-  shape=splitAngle(base,original.index.array,profile,depth,mask,chin,height)
-  if(!shape)return
-  lower=trim?splitAngle(base,original.index.array,profile,0,null,chin,height-trim):null
+  const faces=useCheek?cheek.rest:original.index.array
+  if(amount||height){
+   // Keep a band of intact bone between simultaneous chin and body cuts.
+   const border=useCurve&&height?curve.map((score,i)=>chin[i]<height+3?40:score):useCurve?curve:profile
+   shape=splitAngle(base,faces,border,depth,mask,chin,height,frame.x,false,useCurve)
+   if(trim)lower=splitAngle(base,faces,border,0,null,chin,height-trim,frame.x)
+  }
+  if(!shape){
+   if(useCheek){
+    const geometry=new T.BufferGeometry()
+    geometry.setIndex(new T.BufferAttribute(faces,1))
+    for(const key of ['position','normal'])geometry.setAttribute(key,original.attributes[key])
+    mesh=new T.Mesh(geometry,material)
+    mesh.frustumCulled=false
+    group.add(mesh)
+    original.setDrawRange(0,0)
+   }
+   return
+  }
   const pos=new T.BufferAttribute(shape.positions,3)
   const normal=new T.BufferAttribute(new Float32Array(shape.positions.length),3)
   function add(indices,mat,lines=false,source=pos){
@@ -225,11 +425,23 @@ export function cutDisplay(after,frame,material,base){
   for(const indices of shape.caps)add(indices,capMaterial)
  }
  return {
-  update(amount,paint,stage,active,settings,progress,centerMask){
+  available:{curve:!!curve,malar:!!cheek},
+  brushOffset:i=>useCheek?cheek.brushOffset(i):0,
+  update(amount,paint,stage,active,settings,progress,centerMask,longCurve,shift,cheekMask){
    const {height,trim}=chinAmounts(frame,settings,progress)
    const forward=settings.forward*progress,length=settings.length*progress
-   if(depth!==amount||mask!==paint||height!==chinHeight||centerMask!==chinMask||trim!==shorten)build(amount,paint,height,centerMask,trim)
-   if(!shape)return
+   const separate=!!(cheek&&shift)
+   if(depth!==amount||mask!==paint||height!==chinHeight||centerMask!==chinMask||trim!==shorten||useCurve!==longCurve||useCheek!==separate){
+    useCurve=longCurve
+    useCheek=separate
+    build(amount,paint,height,centerMask,trim)
+   }
+   cheek?.update(shift,cheekMask)
+   if(!shape){
+    if(mesh)mesh.geometry.boundingSphere=null
+    cheek?.animate(active==='cheek'?stage:-1)
+    return
+   }
    const {position,normal}=mesh.geometry.attributes
    position.array.set(original.attributes.position.array)
    normal.array.set(original.attributes.normal.array)
@@ -264,6 +476,7 @@ export function cutDisplay(after,frame,material,base){
    this.animate(stage,active,forward,length)
   },
   animate(stage,active,forward,length){
+   cheek?.animate(active==='cheek'?stage:-1)
    if(!shape)return
    const separation=Math.max(0,Math.min(1,(stage-.22)/.45))
    for(const [i,block] of blocks.entries()){
@@ -287,7 +500,10 @@ export function cutDisplay(after,frame,material,base){
    }
    return false
   },
-  invalidate(){depth=-1},
-  dispose(){clear();capMaterial.dispose();traceMaterial.dispose()}
+  invalidate(key){
+   if(key==='angle')depth=-1
+   if(key==='cheek')cheek?.invalidate()
+  },
+  dispose(){clear();cheek?.dispose();capMaterial.dispose();traceMaterial.dispose()}
  }
 }

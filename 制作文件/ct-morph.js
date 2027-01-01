@@ -8,9 +8,11 @@ const bell=t=>Math.exp(-t*t)
 // contour controls, not osteotomies or estimates of a treatment response.
 export function addDisplacement(result,vertices,frame,settings,skin,amount,mask){
  // On the bone layer chin movement is driven entirely by cutDisplay.
- if(!amount||(!skin&&settings.mode==='chin'))return
+ if(!amount||(!skin&&(settings.mode==='chin'||settings.method==='malar')))return
  const {x:mid,z:base,width,depth,front,angleBack,face,chin,division}=frame
- const {mode,lateral=0,arc=0,upper=0,lower=0,forward=0,length=0}=settings
+ const {mode,arc=0,upper=0,lower=0,forward=0,length=0}=settings
+ const malar=settings.method==='malar'
+ const lateral=malar?-settings.inset:settings.lateral||0
  const scale=skin ? .76 : 1
  const spread=skin?1.26:1
  const height=division-base
@@ -34,8 +36,8 @@ export function addDisplacement(result,vertices,frame,settings,skin,amount,mask)
    const side=smooth((lateralDistance-face.width*.16)/cheekWidth)
    const delta=y-frame.cheekDepth
    const profile=frame.cheekHeight+Math.min(0,delta)*frame.cheekSlope
-   const vertical=bell((z-profile)/(face.width*.215*spread))
-   const depthWeight=bell(delta/(face.width*.57*spread))
+   const vertical=bell((z-profile)/(face.width*(malar?.14:.215)*spread))
+   const depthWeight=bell(delta/(face.width*(malar?.39:.57)*spread))
    result[i]+=factor*sign*lateral*side*vertical*depthWeight*scale
   }else if(mode==='angle'){
    // Round the posterior corner in profile. The lower rim rises toward
@@ -43,7 +45,7 @@ export function addDisplacement(result,vertices,frame,settings,skin,amount,mask)
    const side=smooth((lateralDistance-width*.14)/angleWidth)
    const angleDepth=angleBack-front
    const rear=(angleBack-y)/angleDepth
-   const along=smooth(1-rear/(.74*spread))
+   const along=settings.method==='curve'?smooth(1-rear/(.98*spread)):smooth(1-rear/(.74*spread))
    const rim=1-smooth((z-frame.cornerHeight)/(rimWidth*spread))
    const below=smooth((z+width*.18)/(width*.25))
    const corner=skin?side*along*rim*below*scale:0

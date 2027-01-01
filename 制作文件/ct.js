@@ -7,13 +7,15 @@ import {chinAmounts} from './ct-cut.js'
 const $=id=>document.getElementById(id)
 const fmt=v=>Number(v.toFixed(2))
 const modes={
- cheek:{title:'颧骨颧弓',controls:[['lateral','颧部宽度',-4]]},
- angle:{title:'下颌角',controls:[['arc','截骨量',8,0],['lateral','下颌宽度',-5]]},
+ cheek:{title:'颧骨颧弓',methods:[['contour','宽度调整'],['malar','L 型截骨']],controls:[['lateral','颧部宽度',-4]]},
+ angle:{title:'下颌角',methods:[['contour','后下缘截骨'],['curve','长曲线截骨']],controls:[['arc','截骨量',8,0],['lateral','下颌宽度',-5]]},
  jaw:{title:'正颌',controls:[['upper','上颌前后',3],['lower','下颌前后',-3]]},
  chin:{title:'颏成形',controls:[['cut','截骨量',8,0],['forward','下巴前后',4],['length','下巴长度',0]]}
 }
 function newPlan(mode){
  const settings={mode}
+ if(modes[mode].methods)settings.method='contour'
+ if(mode==='cheek')settings.inset=4
  for(const [name,,value] of modes[mode].controls)settings[name]=value
  return {settings,progress:50,included:false}
 }
@@ -22,6 +24,7 @@ const slider=(id,label,min,max,value,step=1,unit=' mm')=>
 export function createCT(rendering){
  const dialog=$('ct')
  let worker,scene,volume,quality,qualityStep,request=0,frame,skin,plans,settings,mode,playing,brush=false
+ let available
  let initialFailure='',workerUrl,source
  function releaseUrl(){
   if(workerUrl)URL.revokeObjectURL(workerUrl)
@@ -44,7 +47,7 @@ export function createCT(rendering){
  }
 
  const cutting=()=>$('ctBone').getAttribute('aria-pressed')==='true'&&
-  (mode==='angle'&&settings?.arc>0||mode==='chin'&&settings?.cut>0)
+  (mode==='angle'&&settings?.arc>0||mode==='chin'&&settings?.cut>0||settings?.method==='malar'&&settings.inset>0)
  function stop(){
   const wasPlaying=playing!=null
   cancelAnimationFrame(playing)
@@ -52,7 +55,7 @@ export function createCT(rendering){
   if($('ctCutPreview').getAttribute('aria-pressed')==='true'){
    $('ctCutPreview').setAttribute('aria-pressed','false')
    $('ctCutPreview').textContent='显示分离骨块'
-   scene.update(plans.angle.progress)
+   scene.update(plans[mode].progress)
   }
   if(wasPlaying&&scene&&frame){
    if(settings)adjust(plans[mode].progress)
@@ -104,6 +107,8 @@ export function createCT(rendering){
   for(const item of choices)item.removeAttribute('aria-pressed')
   $('ctMeta').textContent=''
   $('ctThreshold').replaceChildren()
+  available=null
+  $('ctMethods').replaceChildren()
   $('ctDirections').replaceChildren()
   $('ctMotion').replaceChildren()
   $('ctCombined').replaceChildren()
@@ -318,7 +323,14 @@ export function createCT(rendering){
    qualityStep=fmt(data.step)
    frame=data.frame
    skin=!!data.skin
-   scene.load(data)
+   available=scene.load(data)
+   for(const plan of Object.values(plans)){
+    const method=plan.settings.method
+    if(frame&&method&&method!=='contour'&&!available[method]){
+     plan.included=false
+     plan.settings.method='contour'
+    }
+   }
    $('ctSkin').disabled=!skin
    $('ctBone').disabled=false
    for(const item of choices)item.disabled=false
@@ -363,7 +375,7 @@ export function createCT(rendering){
  }
  for(const el of choices)el.onclick=()=>openControls(el.dataset.ctMode)
  for(const el of dialog.querySelectorAll('[data-ct-view]'))el.onclick=()=>{
-  const focus=!!el.closest('#ctAngleGuide')
+  const focus=el.closest('#ctAngleGuide')?mode:false
   scene.view(el.dataset.ctView,focus)
  }
  $('ctOverview').onclick=()=>scene.view('oblique')
@@ -409,7 +421,7 @@ export function createCT(rendering){
    render()
    return
   }
-  $('ctAngleGuide').hidden=mode!=='angle'
+  methods()
   $('ctChinGuide').hidden=mode!=='chin'
   $('ctJawHint').hidden=mode!=='jaw'
   $('ctDirections').innerHTML=mode==='chin'?['前移','后移','缩短','延长'].map((name,i)=>'<button data-ct-direction="'+i+'">'+name+'</button>').join(''):''
@@ -426,12 +438,51 @@ export function createCT(rendering){
   render()
   brushButtons()
  }
+ function methods(){
+  const list=modes[mode].methods
+  const group=$('ctMethods'),hint=$('ctMethodHint')
+  group.replaceChildren()
+  group.hidden=!list
+  hint.hidden=true
+  $('ctAngleGuide').hidden=mode!=='angle'&&settings.method!=='malar'
+  const side=$('ctAngleGuide').querySelector('[data-ct-view]:first-child')
+  side.dataset.ctView=mode==='cheek'?'oblique':'left'
+  side.textContent=mode==='cheek'?'斜侧看截骨':'侧面看弧度'
+  if(!list)return
+  for(const [key,label] of list){
+   const button=document.createElement('button')
+   button.textContent=label
+   button.dataset.ctMethod=key
+   button.setAttribute('aria-pressed',settings.method===key)
+   button.disabled=key!=='contour'&&!available?.[key]
+   if(frame&&button.disabled){
+    hint.hidden=false
+    hint.textContent=key==='malar'?'未识别到两侧连续的颧骨体和颧弓，暂无法演示 L 型截骨。':'下颌下缘覆盖不足，暂无法演示长曲线截骨。'
+   }
+   button.onclick=()=>{
+    if(settings.method===key)return
+    stop()
+    setBrush(false)
+    settings.method=key
+    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
+    const plan=plans[mode]
+    plan.included=plan.progress>0
+    methods()
+    controls()
+    render()
+    brushButtons()
+   }
+   group.append(button)
+  }
+ }
  function summary(){
   const rows=$('ctCombined')
   rows.replaceChildren()
   for(const [key,plan] of Object.entries(plans)){
    const row=document.createElement('div')
-   row.innerHTML='<label><input type="checkbox">'+modes[key].title+'<output>'+plan.progress+'%</output></label><button>调整</button>'
+   const method=modes[key].methods?.find(([id])=>id===plan.settings.method)
+   const name=method&&plan.settings.method!=='contour'?method[1]:modes[key].title
+   row.innerHTML='<label><input type="checkbox">'+name+'<output>'+plan.progress+'%</output></label><button>调整</button>'
    const box=row.querySelector('input')
    box.checked=plan.included
    box.disabled=plan.progress===0
@@ -478,9 +529,12 @@ export function createCT(rendering){
   if(plan.included&&!plan.progress)plan.progress=50
   adjust(plan.progress)
  }
+ function sliders(){
+  return settings.method==='malar'?[['inset','颧骨内推',4,0,5]]:modes[mode].controls
+ }
  function controls(){
-  $('ctMotion').innerHTML=modes[mode].controls.map(([name,label,,min=-10])=>slider('ct-'+name,label,min,10,settings[name],.5)).join('')
-  for(const [name] of modes[mode].controls){
+  $('ctMotion').innerHTML=sliders().map(([name,label,,min=-10,max=10])=>slider('ct-'+name,label,min,max,settings[name],.5)).join('')
+  for(const [name] of sliders()){
    const input=$('ct-'+name)
    input.oninput=()=>{
     stop()
@@ -506,14 +560,18 @@ export function createCT(rendering){
   for(const button of dialog.querySelectorAll('[data-progress]')){
    button.setAttribute('aria-pressed',+button.dataset.progress===value)
   }
-  for(const [name] of modes[mode].controls){
+  for(const [name] of sliders()){
    $('ct-'+name).nextElementSibling.textContent=fmt(settings[name]*value/100)+' mm'
   }
-  if(mode==='angle'){
+  if(mode==='angle'||settings.method==='malar'){
    const bone=$('ctBone').getAttribute('aria-pressed')==='true'
    $('ctCutTools').hidden=false
    $('ctCutPreview').disabled=!value||!cutting()
-   $('ctAngleText').textContent=bone?'截骨量控制后下缘的弧形修整，宽度可独立调整。青线标出示意切缘。':'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
+   const text=settings.method==='malar'?'青线标出颧骨体的 L 形切缘和颧弓后部切缘。播放时橙色骨段先分离，再向内移动。':
+    settings.method==='curve'?'青线从下颌角沿下颌体下缘向前延伸。截骨量和下颌宽度可独立调整。':
+    '截骨量控制后下缘的弧形修整，宽度可独立调整。青线标出示意切缘。'
+   $('ctAngleText').textContent=bone?text:'外观层显示连续轮廓。切换到骨骼层查看切面和骨块。'
+   if(settings.method==='malar'&&!settings.inset)$('ctPlay').disabled=true
    $('ctPlay').textContent=cutting()?'播放截骨演示':'播放当前场景变化'
   }
   if(mode==='chin'){
@@ -533,10 +591,10 @@ export function createCT(rendering){
   }
   if(cutting()&&value>0){
    $('ctPlay').disabled=false
-   if(!included)$(mode==='angle'?'ctAngleText':'ctChinGuide').textContent='当前为参考值。拖动截骨量或播放演示即可加入当前场景。'
+   if(!included)$(mode==='chin'?'ctChinGuide':'ctAngleText').textContent='当前为参考值。拖动滑块或播放演示即可加入当前场景。'
   }
   scene.update(included?value:0)
-  $('ctBrush').disabled=!included||!value||mode==='chin'&&$('ctBone').getAttribute('aria-pressed')==='true'&&!settings.cut
+  $('ctBrush').disabled=!included||!value||settings.method==='malar'&&!settings.inset||mode==='chin'&&$('ctBone').getAttribute('aria-pressed')==='true'&&!settings.cut
   if($('ctBrush').disabled&&brush)setBrush(false)
  }
  $('ctAmount').oninput=()=>{
@@ -551,11 +609,11 @@ export function createCT(rendering){
   const show=$('ctCutPreview').getAttribute('aria-pressed')!=='true'
   stop()
   if(!show)return
-  if(!plans.angle.included)change(plans.angle.progress)
+  if(!plans[mode].included)change(plans[mode].progress)
   setBrush(false)
   $('ctCutPreview').setAttribute('aria-pressed','true')
   $('ctCutPreview').textContent='隐藏分离骨块'
-  scene.update(plans.angle.progress,.7)
+  scene.update(plans[mode].progress,mode==='cheek'?.42:.7)
   if(innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
  }
  $('ctRestore').onclick=()=>{
@@ -571,7 +629,7 @@ export function createCT(rendering){
   const demo=cutting()
   if(demo){
    if(!plans[mode].included)change(end)
-   scene.view(mode==='chin'?'oblique':'left',true)
+   scene.view(mode==='angle'?'left':'oblique',mode)
    if(innerWidth<=900)$('ctStage').scrollIntoView({block:'start'})
   }
   const start=performance.now()

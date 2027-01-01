@@ -111,6 +111,54 @@ with sync_playwright() as pw:
         p.wait_for_function("document.querySelector('#ctPlay').textContent!=='结束播放'")
         settle()
 
+    def check_contours(tag,original):
+        prior=original
+        for key,method in [('cheek','malar'),('angle','curve')]:
+            mode(key)
+            assert p.get_attribute('[data-ct-method=contour]','aria-pressed')=='true'
+            click(f'[data-ct-method={method}]')
+            assert p.is_checked('#ctIncluded') and p.input_value('#ctAmount')=='50'
+            if key=='angle':
+                p.fill('#ct-lateral','0')
+            half=capture()
+            amount(200)
+            change=diff(half,capture())
+            assert change[0]==0 and change[1]>30,(tag,method,change)
+            amount(0)
+            assert max(diff(prior,capture()))<10,(tag,method,'zero')
+            amount(100)
+            current=capture()
+            change=diff(prior,current)
+            assert change[0]==0 and change[1]>30,(tag,method,change)
+            click('#ctCutPreview')
+            change=diff(current,capture())
+            assert change[0]==0 and change[1]>30,(tag,method,'preview',change)
+            click('#ctCutPreview')
+            if tag=='S5':
+                play()
+                click('#ctOverview')
+            assert max(diff(current,capture()))<10,(tag,method,'restore')
+            prior=current
+        mode('summary')
+        assert p.locator('#ctCombined input:checked').count()==2
+        assert all(s in p.inner_text('#ctCombined') for s in ['L 型截骨','长曲线截骨'])
+        assert max(diff(prior,capture()))<10
+        if tag=='S5':
+            click('#ctSkin')
+            skin=capture()
+            for box in p.locator('#ctCombined input').all()[:2]:
+                box.click()
+                change=diff(skin,capture())
+                assert change[0]==0 and change[1]>30,(tag,'skin',change)
+                box.click()
+            click('#ctBone')
+            assert max(diff(prior,capture()))<10
+        for key in ['angle','cheek']:
+            mode(key)
+            click('#ctRestore')
+        assert max(diff(original,capture()))<10
+        print(tag,'L and long curve overlays passed',flush=True)
+
     click('#ctOpen')
     p.wait_for_selector('#ct[open]')
     p.locator('#ctInput').set_input_files({'name':'bad.dcm','mimeType':'application/dicom','buffer':b'bad'})
@@ -209,6 +257,14 @@ with sync_playwright() as pw:
             assert p.locator('#ctPlan').evaluate('el=>el.disabled')==(tag=='C2')
             if tag=='C2':
                 assert p.locator('#ctPlay').is_disabled()
+            if key in ('cheek','angle'):
+                method='malar' if key=='cheek' else 'curve'
+                button=p.locator(f'[data-ct-method={method}]')
+                assert button.is_visible()
+                if tag=='C2':
+                    assert button.is_disabled()
+                elif button.is_disabled():
+                    assert p.is_visible('#ctMethodHint')
             if key in ('angle','chin'):
                 field = '#ct-arc' if key=='angle' else '#ct-cut'
                 assert p.locator(field).is_visible()
@@ -233,6 +289,7 @@ with sync_playwright() as pw:
             assert '640 × 640 × 517' in meta and '320 × 320 × 259' in meta
         previous = capture()
         assert (previous[0][:,:,0]>150).sum()>1000
+        check_contours(tag,previous)
         if tag=='S5':
             click('#ctZoomIn')
             assert min(diff(previous,capture()))>1000
