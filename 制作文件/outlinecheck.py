@@ -11,6 +11,13 @@ with sync_playwright() as pw:
  errors=[]
  p.on('pageerror',lambda e:errors.append(str(e)))
  p.on('console',lambda m:errors.append(m.text[:250]) if m.type=='error' else None)
+ # SwiftShader can still be animating a close-up after a fixed timeout.
+ p.add_init_script('''{
+  const request=window.requestAnimationFrame.bind(window)
+  let frames=0
+  window.requestAnimationFrame=callback=>request(time=>{frames++;callback(time)})
+  window.frameCount=()=>frames
+ }''')
  p.goto(Path('颌面图谱.html').resolve().as_uri())
  def click(selector):
   p.locator(selector).first.click()
@@ -21,7 +28,11 @@ with sync_playwright() as pw:
   if name:img.save(name+'.jpg',quality=94)
   return np.asarray(img).astype(int)[100:750,280:1090]
  def verify(name):
-  p.wait_for_timeout(1600)
+  for _ in range(30):
+   count=p.evaluate('frameCount()')
+   p.wait_for_timeout(350)
+   if p.evaluate('frameCount()')==count:break
+  else:raise AssertionError('animation did not settle: '+name)
   before=snap()
   click('#chinGhost')
   assert p.get_attribute('#chinGhost','aria-pressed')=='true'

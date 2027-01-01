@@ -45,9 +45,10 @@ function createFinder({parts,locate,setMode,openPhotos,scenarios,openScenario}){
   add(name,'解剖 · '+en,aliases[key],()=>locate(key))
  }
  const operations=['下颌角手术','正颌手术 上颌手术','正颌手术 下颌手术 BSSO','正颌手术 双颌前移',
-  '颧骨颧弓手术 颧骨手术','下巴手术 颏成形 植骨','正颌手术 双颌手术','正颌手术 根尖下截骨']
+  '颧骨颧弓手术 颧骨手术','下巴手术 颏成形 植骨','正颌手术 双颌手术','正颌手术 根尖下截骨',
+  '下颌角手术 长弧线截骨','颧骨颧弓手术 颧骨L形截骨 颧弓内推']
  for(const [i,p] of procedures.entries()){
-  add(p.title,'手术演示',p.en+' '+operations[i],()=>setMode([1,2,2,2,3,5,2,2][i],i))
+  add(p.title,'手术演示',p.en+' '+operations[i],()=>setMode([1,2,2,2,3,5,2,2,1,3][i],i))
  }
  add('外观模拟','参考模型','术前 术后 自定义',()=>setMode(4))
  for(const [i,[name]] of scenarios.entries()){

@@ -1,13 +1,14 @@
 import json, numpy as np, trimesh as ts, manifold3d as md, base64
 from pathlib import Path
+from scipy.interpolate import PchipInterpolator
 data={}
 meshes={}
 def encode(a):
  return base64.b64encode(a.tobytes()).decode()
-def store(key,m,planes=[]):
+def store(key,m,planes=(),caps=None):
  v=m.vertices
  f=m.faces
- caps=np.zeros(len(f),bool)
+ if caps is None:caps=np.zeros(len(f),bool)
  for n,d in planes:
   caps|=(np.abs(v[f]@n-d)<.002).all(axis=1)
  edges=ts.grouping.group_rows(np.sort(ts.geometry.faces_to_edges(f[caps]),axis=1),require_count=1)
@@ -86,6 +87,31 @@ for s,cheek,temple in [(1,'3287','3281'),(-1,'3392','3386')]:
   moved=segment.translate([-s*3,0,0])-stationary
   store('fixed'+k,max(out(moved).split(only_watertight=False),key=lambda part:part.volume))
   print(k,out(segment).bounds)
+# Two intersecting planes define the long and short limbs in the cheek body.
+# The inner parallel cut leaves room for the same medial shift as the arch.
+for s,k,upper in [(1,'3287','3269'),(-1,'3392','3375')]:
+ original=make(meshes[k])
+ corner=43.5+(1.35 if s<0 else 0)
+ planes=[([s,-slope,0],corner-74*slope) for slope in (.52,-.68)]
+ inner=[(n,d-3) for n,d in planes]
+ segment=wide=original
+ for plane in planes:segment,_=cut(segment,*plane)
+ for plane in inner:wide,_=cut(wide,*plane)
+ base=original-wide
+ # Clear the maxillary surface over the full travel of the moving segment.
+ maxilla=make(meshes[upper])
+ margin,_=cut(maxilla,[s,0,0],corner-3)
+ segment=segment-(margin+margin.translate([s*3,0,0])).hull()
+ strip=wide-segment
+ assert abs(base.volume()+strip.volume()+segment.volume()-original.volume())<.01
+ assert len(segment.decompose())==len(base.decompose())==1
+ for offset in [0,1.5,3]:
+  moved=segment.translate([-s*offset,0,0])
+  assert (moved^base).volume()<.01 and (moved^maxilla).volume()<.01
+ store('L'+k+'c',out(base),inner)
+ store('L'+k+'g',out(strip),planes+inner)
+ store('L'+k+'d',out(segment),planes)
+
 jaw=make(meshes['3289'])
 # Educational chin segment. The sagittal motions follow the cut surface.
 chin_plane=([0,1,-.22],6.0-.22*70)
@@ -113,6 +139,34 @@ for level in range(1,9):
   part,_=cut(piece,[s,0,0],0)
   store('angle_'+str(level)+'_'+str(s),out(part),planes)
  data['angle_'+str(level)].append(round(piece.volume()/1000,2))
+# Sagittal profiles of the two extreme teaching cuts on the reference jaw.
+# Both taper into the inferior border below the mental foramen.
+depths=[-6,-3,0,5,12,21,30,36,42,48,54,58,61]
+small=np.array([48,42,36,30.6,25.3,20.2,15.3,11.5,7.9,4.75,2.12,.54,-1])
+large=np.array([53,48,42,37.5,30.5,23.5,16.9,12.55,8.78,5.3,2.5,.62,-1])
+z=np.arange(-6,62,dtype=float)
+for level in range(1,9):
+ y=PchipInterpolator(depths,small+(large-small)*(level-1)/7)(z)
+ outline=[[-z[-1],-30],[-z[0],-30]]+list(zip(-z,y))
+ cutter=md.Manifold.extrude(md.CrossSection([outline]),140)
+ cutter=cutter.transform([[0,0,1,-70],[0,1,0,0],[-1,0,0,0]])
+ retained=jaw-cutter
+ pieces=(jaw^cutter).decompose()
+ assert len(pieces)==2 and len(retained.decompose())==1
+ volume=sum(p.volume() for p in pieces)
+ assert abs(retained.volume()+volume-jaw.volume())<.01
+ key='angleCurve_'+str(level)
+ def store_curve(name,part):
+  m=out(part)
+  x,height,depth=m.vertices.T
+  on_cut=np.abs(height-np.interp(depth,z,y))<.0001
+  store(name,m,caps=on_cut[m.faces].all(axis=1))
+ store_curve(key,retained)
+ data[key].append(round(volume/1000,2))
+ for piece in pieces:
+  side=1 if piece.bounding_box()[0]>0 else -1
+  assert piece.bounding_box()[5]>55
+  store_curve(key+'_'+str(side),piece)
 # The appearance simulator uses one widened reference jaw for all twelve cuts.
 # Build the retained jaw and the two pieces from complementary Boolean volumes.
 def simulate_angle(source):

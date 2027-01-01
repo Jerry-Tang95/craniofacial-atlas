@@ -9,10 +9,12 @@ import {anatomy,groupFor,modeAssets} from './groups.mjs'
 test('分组覆盖全部模型，相关手术和参考头部按需取用',()=>{
  const data=JSON.parse(readFileSync(new URL('../geometry.json',import.meta.url)))
  const used=new Set([...anatomy,...modeAssets(4,0)])
- for(let i=0;i<8;i++)for(const key of modeAssets(1,i))used.add(key)
+ for(let i=0;i<10;i++)for(const key of modeAssets(1,i))used.add(key)
  const existing=new Set(Object.keys(data).map(groupFor))
  assert.deepEqual(existing,used)
  assert.deepEqual(modeAssets(0,0),[])
+ assert.ok(modeAssets(1,8).includes(groupFor('angleCurve_6')))
+ assert.ok(modeAssets(3,9).includes(groupFor('L3287g')))
  assert.deepEqual(modeAssets(5,5),['chin'])
  assert.deepEqual(modeAssets(2,3),['upper','lower'])
  assert.ok(modeAssets(2,6).includes(groupFor('3269a')))

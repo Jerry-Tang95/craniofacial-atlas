@@ -12,6 +12,7 @@ export function buildPlates(scene,anchors){
    group.userData.plan=name.startsWith('lift')?6:7
    group.userData.up=name.includes('Upper')
   }
+  if(group.userData.cheek&&name.endsWith('_body'))group.userData.plan=name.startsWith('cheekL')?9:4
   if(chin)group.userData.chin=name.split('_')[1]
   group.userData.buttress=group.userData.up&&name.endsWith('_30')
   const normal=hits.map(([p,n])=>new T.Vector3(...n).normalize())

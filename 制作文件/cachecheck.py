@@ -262,7 +262,7 @@ def run(browser,site):
     p.click('#atlasRead')
     p.wait_for_selector('#lesson')
     p.fill('#lessonSearch','下颌')
-    assert 0<p.locator('#lesson section:visible').count()<22
+    assert 0<p.locator('#lesson section:visible').count()<24
     gate.set()
     faults.clear()
     # The frame scheduler intentionally suspends WebGL while reading.
@@ -278,7 +278,7 @@ def run(browser,site):
     ctx=browser.new_context(service_workers='block')
     faults[name('face')]='reject'
     p=visit(ctx,'lesson')
-    assert p.locator('#lesson section:visible').count()==22
+    assert p.locator('#lesson section:visible').count()==24
     faults.clear()
     p.click('#lessonBack')
     p.wait_for_selector('#startup',state='detached')

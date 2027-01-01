@@ -9,11 +9,11 @@ export function groupFor(id){
   return 'face'
  }
  if(id.startsWith('simangle_'))return 'simulation'
- if(id.startsWith('angle_'))return 'angle'
+ if(id.startsWith('angle_')||id.startsWith('angleCurve_'))return 'angle'
  if(id.startsWith('chin'))return 'chin'
  if(id.startsWith('front'))return 'front'
  if(id.startsWith('lift'))return 'lift'
- if(/^(fixed|\d+[cd]$)/.test(id))return 'cheek'
+ if(/^(fixed|L[0-9]+[cdg]$|\d+[cd]$)/.test(id))return 'cheek'
  if(/^\d+[ab]$/.test(id))return 'upper'
  if(/^(body|ramus|post)/.test(id))return 'lower'
  throw Error('缺少模型分组 '+id)
@@ -22,7 +22,7 @@ export function groupFor(id){
 export const anatomy=['vault','base','face']
 const procedures=[
  ['angle'],['upper'],['lower'],['upper','lower'],['cheek'],['chin'],
- ['upper','lift','profile'],['front','profile']
+ ['upper','lift','profile'],['front','profile'],['angle'],['cheek']
 ]
 export function modeAssets(mode,procedure){
  if(!mode)return []

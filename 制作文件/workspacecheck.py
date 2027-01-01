@@ -105,13 +105,14 @@ with sync_playwright() as pw:
 
     # Wait for first shader compilation and the initial ResizeObserver.
     p.wait_for_function('frameCount() >= 2', polling=100)
-    for _ in range(10):
-        count = p.evaluate('frameCount()')
-        p.wait_for_timeout(800)
-        if p.evaluate('frameCount()') == count:
-            break
-    else:
+    def wait_for_idle():
+        for _ in range(10):
+            count = p.evaluate('frameCount()')
+            p.wait_for_timeout(800)
+            if p.evaluate('frameCount()') == count:
+                return
         raise AssertionError('render loop did not settle')
+    wait_for_idle()
     print(args.browser, browser.version, 'idle passed')
     unique_ids()
     logo=p.get_by_role('img',name='广大医院 · 口腔颌面外科')
@@ -121,9 +122,9 @@ with sync_playwright() as pw:
     click('#help')
     click('#guideLesson')
     assert p.locator('#lesson').is_visible()
-    assert p.locator('#lesson section:visible').count()==22
+    assert p.locator('#lesson section:visible').count()==24
     p.select_option('#lessonType','surgery')
-    assert p.locator('#lesson section:visible').count()==8
+    assert p.locator('#lesson section:visible').count()==10
     p.fill('#lessonSearch','颏成形术')
     assert p.locator('#lesson section:visible').count() and p.locator('#lesson .caution:visible').count()
     p.emulate_media(media='print')
@@ -171,6 +172,27 @@ with sync_playwright() as pw:
         assert p.get_attribute('#simGum','aria-pressed')=='true'
         click('#simGum')
         assert p.get_attribute('#simGum','aria-pressed')=='false'
+    for term,proc,alternative in [('长曲线截骨',8,0),('L 型截骨',9,4)]:
+        search(term)
+        assert term in p.inner_text('#info h1')
+        click('[data-step="2"]')
+        if proc==8:
+            volumes=[]
+            for level in range(1,9):
+                p.locator('#cutLevel').fill(str(level))
+                volumes.append(float(p.inner_text('#volume').split()[0]))
+            assert all(a<b for a,b in zip(volumes,volumes[1:]))
+        wait_for_idle()
+        cut=canvas().astype('int16')
+        click(f'[data-proc="{alternative}"]')
+        wait_for_idle()
+        difference=np.abs(cut-canvas()).max(axis=2)
+        assert (difference>12).sum()>300,term
+        click(f'[data-proc="{proc}"]')
+        assert p.locator('[data-step="2"][aria-current="step"]').count()
+        wait_for_idle()
+        # The ambient occlusion pass can round isolated pixels differently.
+        assert np.abs(cut-canvas()).mean()<.01,term
     search('正颌手术')
     assert p.locator('[data-mode="2"].on').count()
     search('ＢＳＳＯ')
@@ -539,7 +561,7 @@ with sync_playwright() as pw:
                 }""")
         visit(p,url)
         p.wait_for_selector('#lesson')
-        assert p.locator('#lesson section:visible').count()==22 and p.locator('#view').is_hidden()
+        assert p.locator('#lesson section:visible').count()==24 and p.locator('#view').is_hidden()
         assert p.locator('#lesson').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         if chromium:
             assert printed_pages()>=3, 'full handout was cut off'

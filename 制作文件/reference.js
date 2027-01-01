@@ -68,7 +68,7 @@ export function createReference(scene,assets=readAtlas()){
   const [positions,normals,indices,caps,lines,shade]=models[id]
   if(typeof shade==='number')volumes[id]=shade
   delete models[id]
-  const base=id.replace(/^fixed/,'').replace(/[abcd]$/,'')
+  const base=id.replace(/^(fixed|L)/,'').replace(/[abcdg]$/,'')
   const segment=segmentInfo(id)
   const num=Number(base)
   const key=skinIds.includes(id)?'skin':num<1254?'gum':num<1300?'teeth':upperIds.includes(base)?'upper':id==='3289'||!num?'lower':['3287','3392','3272','3378','3265','3371'].includes(base)?'face':'skull'

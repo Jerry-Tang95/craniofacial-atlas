@@ -61,6 +61,8 @@ def targets(data):
   id='3287' if s==1 else '3392'
   shoot('upper'+str(s)+'_30',[id+'a',id+'b'],[[s*100,y,z] for y,z in [(76,48),(71,49),(64,50),(62,53)]],[-s,0,0],[0,0,2.4])
   shoot('cheek'+str(s)+'_body',[id+'c','fixed'+id],[[s*x,y,100] for x,y in [(36,74),(40,74),(45,74),(49,74)]],[0,0,-1])
+  offset=0 if s==1 else 1.35
+  shoot('cheekL'+str(s)+'_body',['L'+id+'c','L'+id+'d'],[[s*(x+offset),74,100] for x in [34.5,38.5,43,47]], [0,0,-1],[-3*s,0,0])
   id='3281' if s==1 else '3386'
   shoot('cheek'+str(s)+'_arch',[id+'c','fixed'+id],[[s*100,83,z] for z in [4,12]],[-s,0,0])
  for name,dy,dz in [('forward',.704,3.2),('back',-.616,-2.8),('short',1.35,0),('long',-1.5,0)]:
